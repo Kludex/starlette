@@ -1,13 +1,15 @@
 # Contributing
 
 Thank you for being interested in contributing to Starlette.
+
+Pull requests are only accepted from collaborators. Pull requests from anyone else are closed without review.
+If you found a bug or want a feature, start a [discussion](https://github.com/Kludex/starlette/discussions) instead.
+
 There are many ways you can contribute to the project:
 
-- Try Starlette and [report bugs/issues you find](https://github.com/Kludex/starlette/issues/new)
-- [Implement new features](https://github.com/Kludex/starlette/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
-- [Review Pull Requests of others](https://github.com/Kludex/starlette/pulls)
-- Write documentation
-- Participate in discussions
+- Try Starlette and report the bugs you find in a [discussion](https://github.com/Kludex/starlette/discussions)
+- Help other users in [discussions](https://github.com/Kludex/starlette/discussions)
+- Point out gaps in the documentation
 
 ## Reporting Bugs or Other Issues
 
@@ -17,7 +19,7 @@ Stumbled upon some unexpected behaviour?
 Contributions should generally start out with [a discussion](https://github.com/Kludex/starlette/discussions).
 Possible bugs may be raised as a "Potential Issue" discussion, feature requests may
 be raised as an "Ideas" discussion. We can then determine if the discussion needs
-to be escalated into an "Issue" or not, or if we'd consider a pull request.
+to be escalated into an "Issue" or not.
 
 Try to be as descriptive as you can and, in the case of a bug report,
 provide as much information as possible like:
@@ -33,14 +35,12 @@ that demonstrates the issue.
 
 ## Development
 
-To start developing Starlette, create a **fork** of the
-[Starlette repository](https://github.com/Kludex/starlette) on GitHub.
+*This section and the ones below are targeted at Starlette collaborators.*
 
-Then clone your fork with the following command replacing `YOUR-USERNAME` with
-your GitHub username:
+Clone the repository:
 
 ```shell
-$ git clone https://github.com/YOUR-USERNAME/starlette
+$ git clone https://github.com/Kludex/starlette
 ```
 
 You can now install the project and its dependencies using:

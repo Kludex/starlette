@@ -2,7 +2,7 @@
 
 Thank you for being interested in contributing to Starlette.
 
-Pull requests are only accepted from collaborators. Pull requests from anyone else are closed without review.
+Only collaborators can open pull requests.
 If you found a bug or want a feature, start a [discussion](https://github.com/Kludex/starlette/discussions) instead.
 
 There are many ways you can contribute to the project:

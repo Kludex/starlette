@@ -1,5 +1,5 @@
 <!-- Thanks for contributing to Starlette! 💚
-Pull requests are only accepted from collaborators. If you are not one, start a discussion instead: https://github.com/Kludex/starlette/discussions -->
+Given this is a project maintained by volunteers, please read this template to not waste your time, or ours! 😁 -->
 
 # Summary
 

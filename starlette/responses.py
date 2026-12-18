@@ -402,7 +402,7 @@ class FileResponse(Response):
                 or (scope_type == "http" and scope["method"].upper() not in ("GET", "HEAD"))
                 or (http_if_range is not None and not self._should_use_range(http_if_range))
             ):
-                send_file = partial(self._handle_simple, send, send_header_only, send_pathsend, file)
+                send_file = partial(self._handle_simple, send, send_header_only, file)
             else:
                 try:
                     ranges = self._parse_range_header(http_range, stat_result.st_size)
@@ -413,21 +413,15 @@ class FileResponse(Response):
                     return await response(scope, receive, send)
 
                 if len(ranges) == 0:
-                    send_file = partial(self._handle_simple, send, send_header_only, send_pathsend, file)
+                    send_file = partial(self._handle_simple, send, send_header_only, file)
                 elif len(ranges) == 1:
                     start, end = ranges[0]
-                    send_file = partial(
-                        self._handle_single_range, send, start, end, stat_result.st_size, send_header_only, file
-                    )
-                    send_pathsend = False
+                    send_file = partial(self._handle_single_range, send, start, end, stat_result.st_size, file)
                 else:
-                    send_file = partial(
-                        self._handle_multiple_ranges, send, ranges, stat_result.st_size, send_header_only, file
-                    )
-                    send_pathsend = False
+                    send_file = partial(self._handle_multiple_ranges, send, ranges, stat_result.st_size, file)
 
             spec_version = tuple(map(int, scope.get("asgi", {}).get("spec_version", "2.0").split(".")))
-            if scope_type != "http" or send_header_only or send_pathsend or spec_version >= (2, 4):
+            if scope_type != "http" or file is None or spec_version >= (2, 4):
                 await send_file()
             else:
                 async with create_collapsing_task_group() as task_group:
@@ -465,16 +459,14 @@ class FileResponse(Response):
         self,
         send: Send,
         send_header_only: bool,
-        send_pathsend: bool,
         file: anyio.AsyncFile[bytes] | None,
     ) -> None:
         await send({"type": "http.response.start", "status": self.status_code, "headers": self.raw_headers})
         if send_header_only:
             await send({"type": "http.response.body", "body": b"", "more_body": False})
-        elif send_pathsend:
+        elif file is None:
             await send({"type": "http.response.pathsend", "path": str(self.path)})
         else:
-            assert file is not None
             more_body = True
             while more_body:
                 chunk = await file.read(self.chunk_size)
@@ -487,17 +479,15 @@ class FileResponse(Response):
         start: int,
         end: int,
         file_size: int,
-        send_header_only: bool,
         file: anyio.AsyncFile[bytes] | None,
     ) -> None:
         headers = MutableHeaders(raw=list(self.raw_headers))
         headers["content-range"] = f"bytes {start}-{end - 1}/{file_size}"
         headers["content-length"] = str(end - start)
         await send({"type": "http.response.start", "status": 206, "headers": headers.raw})
-        if send_header_only:
+        if file is None:
             await send({"type": "http.response.body", "body": b"", "more_body": False})
         else:
-            assert file is not None
             await file.seek(start)
             more_body = True
             while more_body:
@@ -511,7 +501,6 @@ class FileResponse(Response):
         send: Send,
         ranges: list[tuple[int, int]],
         file_size: int,
-        send_header_only: bool,
         file: anyio.AsyncFile[bytes] | None,
     ) -> None:
         # In firefox and chrome, they use boundary with 95-96 bits entropy (that's roughly 13 bytes).
@@ -523,10 +512,9 @@ class FileResponse(Response):
         headers["content-type"] = f"multipart/byteranges; boundary={boundary}"
         headers["content-length"] = str(content_length)
         await send({"type": "http.response.start", "status": 206, "headers": headers.raw})
-        if send_header_only:
+        if file is None:
             await send({"type": "http.response.body", "body": b"", "more_body": False})
         else:
-            assert file is not None
             for start, end in ranges:
                 await send({"type": "http.response.body", "body": header_generator(start, end), "more_body": True})
                 await file.seek(start)

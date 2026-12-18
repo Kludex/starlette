@@ -278,7 +278,8 @@ def _compile_path_matcher(path: str) -> _Matcher | None:
 
     if is_host:
         literals = [lit.lower() for lit in literals]
-        literals[-1] = literals[-1].rsplit(":", 1)[0]
+        if not literals[-1].endswith("]"):
+            literals[-1] = literals[-1].rsplit(":", 1)[0]
 
     if all(c.regex == PathConvertor.regex for c in convertors) and not any("\n" in lit for lit in literals):
         return _make_rfind_matcher(literals, param_names, min_len=0, reject_newline=True)

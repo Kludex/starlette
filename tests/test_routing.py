@@ -261,6 +261,7 @@ def test_route_multiple_parameters_in_segment(test_client_factory: TestClientFac
             WebSocketRoute("/ws/{a}-{b}-{c}", endpoint=echo_ws_params),
             Host("{sub:str}.{dom:str}.EXAMPLE.org:8080", app=Router(routes=[Route("/host", endpoint=echo_params)])),
             Host("{a:path}.{b:path}.PATH.org:8080", app=Router(routes=[Route("/pathhost", endpoint=echo_params)])),
+            Host("[{a}::{b:int}:1]", app=Router(routes=[Route("/ipv6host", endpoint=echo_params)])),
         ]
     )
     client = test_client_factory(app)
@@ -303,6 +304,7 @@ def test_route_multiple_parameters_in_segment(test_client_factory: TestClientFac
     assert client.get("/host", headers={"host": "a.b.c.example.org"}).json() == {"sub": "a.b", "dom": "c"}
     assert client.get("/host", headers={"host": "a.example.org"}).status_code == 404
     assert client.get("/pathhost", headers={"host": "x.y.z.path.org"}).json() == {"a": "x.y", "b": "z"}
+    assert client.get("/ipv6host", headers={"host": "[2001::123:1]"}).json() == {"a": "2001", "b": 123}
 
     with client.websocket_connect("/ws/2024-05-06") as session:
         assert session.receive_json() == {"a": "2024", "b": "05", "c": "06"}

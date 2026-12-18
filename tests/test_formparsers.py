@@ -620,6 +620,7 @@ async def test_urlencoded_limits_stop_parsing_within_a_single_chunk() -> None:
     [
         ("utf-8", b"\xc4\x99\xc5\xbc\xc4\x87", "ężć"),
         ("utf-8", b"\xe9", "é"),
+        ("latin-1", b"\xc4\x99\xc5\xbc\xc4\x87", "ężć"),
         ("invalid-charset", b"\xe9", "é"),
     ],
 )
@@ -637,13 +638,9 @@ def test_multipart_request_decodes_charset(
     assert response.json() == {"value": expected}
 
 
-def test_multipart_request_resolves_charset_once(test_client_factory: TestClientFactory) -> None:
+def test_multipart_request_ignores_charset(test_client_factory: TestClientFactory) -> None:
     charset = "starlette-test-invalid-charset"
-    codec_searches: list[str] = []
-
-    def search_codec(encoding: str) -> codecs.CodecInfo | None:
-        codec_searches.append(encoding)
-        return None
+    search_codec = mock.Mock(return_value=None)
 
     content = (
         b'--boundary\r\nContent-Disposition: form-data; name="one"\r\n\r\none\r\n'
@@ -663,7 +660,7 @@ def test_multipart_request_resolves_charset_once(test_client_factory: TestClient
 
     assert response.status_code == 200
     assert response.json() == {"one": "one", "two": "two"}
-    assert len(codec_searches) == 1
+    search_codec.assert_not_called()
 
 
 @pytest.mark.parametrize(

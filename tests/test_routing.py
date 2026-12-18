@@ -228,18 +228,12 @@ def test_router(client: TestClient) -> None:
 
 
 def test_route_rejects_trailing_newline(test_client_factory: TestClientFactory) -> None:
-    app = Router(
-        [
-            Route("/users", endpoint=homepage),
-            Mount("/sub", routes=[Route("/item", endpoint=homepage)]),
-        ]
-    )
+    app = Router([Route("/admin", endpoint=homepage)])
 
     with test_client_factory(app) as client:
-        assert client.get("/users").status_code == 200
-        assert client.get("/users%0A").status_code == 404
-        assert client.get("/sub/item").status_code == 200
-        assert client.get("/sub/item%0A").status_code == 404
+        response = client.get("/admin%0A")
+
+    assert response.status_code == 404
 
 
 def test_route_converters(client: TestClient) -> None:

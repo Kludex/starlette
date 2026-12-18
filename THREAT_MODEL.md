@@ -22,20 +22,23 @@ Starlette (such as FastAPI), and your application code.
 
 ## Security goals
 
-- `StaticFiles` only serves regular files inside the configured `directory` and `packages` paths, and does not follow
-  symlinks outside them when `follow_symlink` is `False`.
+- With `follow_symlink=False`, `StaticFiles` only serves regular files inside the configured `directory` and `packages`
+  paths and does not follow symlinks outside them.
 - `RequestBodyLimitMiddleware` enforces `max_body_size` on HTTP request bodies, including requests without
   `Content-Length` or with an understated `Content-Length`.
 - `FormParser` and `MultiPartParser` enforce `max_fields`, `max_files`, and `max_part_size` (for non-file text fields).
-- `FileResponse` bounds `Range` header parsing with `max_ranges` and rejects malformed or unsatisfiable ranges.
+- `FileResponse` bounds `Range` header parsing with `max_ranges` and rejects headers with no valid or satisfiable ranges
+  (ignoring individual malformed components when another valid range remains).
 - `SessionMiddleware` signs and verifies session cookies with your `secret_key` and enforces `max_age` and configured
   cookie flags.
 - `TrustedHostMiddleware` rejects requests whose `Host` header does not match `allowed_hosts` when `"*"` is not
   allowed.
-- `CORSMiddleware` only grants cross-origin access to origins, methods, and headers allowed by your configuration.
-- `AuthenticationMiddleware` and `@requires` enforce the scopes returned by your `AuthenticationBackend` before running
-  the endpoint.
-- `Jinja2Templates` enables autoescaping by default when initialized with `directory`.
+- `CORSMiddleware` grants cross-origin access only to configured origins, and enforces configured methods and headers on
+  preflight requests.
+- `AuthenticationMiddleware` exposes the credentials returned by your `AuthenticationBackend`, and `@requires` enforces
+  its scopes before running a decorated endpoint.
+- `Jinja2Templates` enables Jinja2's default autoescaping (`.html`, `.htm`, and `.xml` templates) when initialized with
+  `directory`.
 - Framework-generated redirects (trailing-slash redirects, `StaticFiles` directory redirects, `HTTPSRedirectMiddleware`,
   and `TrustedHostMiddleware` `www` redirects) do not redirect to attacker-controlled hosts via path manipulation.
 - CPU and memory use stay proportional to the size of the input.

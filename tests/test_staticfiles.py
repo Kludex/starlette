@@ -657,6 +657,18 @@ def test_staticfiles_rejects_absolute_windows_paths(tmp_path: Path) -> None:
     assert stat_result is None
 
 
+def test_staticfiles_rejects_ntfs_alternate_streams(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    statics_path = tmp_path / "static"
+    statics_path.mkdir()
+    app = StaticFiles(directory=statics_path)
+    monkeypatch.setattr("starlette.staticfiles.os.name", "nt")
+
+    full_path, stat_result = app.lookup_path("file.txt:secret")
+
+    assert full_path == ""
+    assert stat_result is None
+
+
 def test_staticfiles_self_symlinks(tmp_path: Path, test_client_factory: TestClientFactory) -> None:
     statics_path = tmp_path / "statics"
     statics_path.mkdir()

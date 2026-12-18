@@ -7,7 +7,7 @@ import os
 import stat
 import sys
 from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime
 from email.utils import format_datetime, formatdate
 from functools import partial
@@ -300,6 +300,26 @@ class RangeNotSatisfiable(Exception):
         self.max_size = max_size
 
 
+def _open_regular_file(path: str | os.PathLike[str]) -> tuple[int, os.stat_result]:
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        fd = os.open(path, flags)
+    except FileNotFoundError:
+        raise RuntimeError(f"File at path {path} does not exist.")
+    except PermissionError:
+        if os.path.isdir(path):  # pragma: no cover - Windows raises PermissionError for directories
+            raise RuntimeError(f"File at path {path} is not a file.")
+        raise
+    try:
+        stat_result = os.fstat(fd)
+        if not stat.S_ISREG(stat_result.st_mode):
+            raise RuntimeError(f"File at path {path} is not a file.")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd, stat_result
+
+
 class FileResponse(Response):
     chunk_size = 64 * 1024
     max_ranges = 100
@@ -352,118 +372,136 @@ class FileResponse(Response):
         if scope_type == "websocket":
             send = self._wrap_websocket_denial_send(send)
 
-        if self.stat_result is None:
-            try:
-                stat_result = await anyio.to_thread.run_sync(os.stat, self.path)
-                self.set_stat_headers(stat_result)
-            except FileNotFoundError:
-                raise RuntimeError(f"File at path {self.path} does not exist.")
-            else:
-                mode = stat_result.st_mode
-                if not stat.S_ISREG(mode):
-                    raise RuntimeError(f"File at path {self.path} is not a file.")
-        else:
-            stat_result = self.stat_result
-
         headers = Headers(scope=scope)
         http_range = headers.get("range")
         http_if_range = headers.get("if-range")
+        file: anyio.AsyncFile[bytes] | None = None
+        opened_stat: os.stat_result | None = None
 
-        if (
-            self.status_code != 200
-            or http_range is None
-            or (scope_type == "http" and scope["method"].upper() not in ("GET", "HEAD"))
-            or (http_if_range is not None and not self._should_use_range(http_if_range))
-        ):
-            send_file = partial(self._handle_simple, send, send_header_only, send_pathsend)
-        else:
-            try:
-                ranges = self._parse_range_header(http_range, stat_result.st_size)
-            except MalformedRangeHeader as exc:
-                return await PlainTextResponse(exc.content, status_code=400)(scope, receive, send)
-            except RangeNotSatisfiable as exc:
-                response = PlainTextResponse(status_code=416, headers={"Content-Range": f"bytes */{exc.max_size}"})
-                return await response(scope, receive, send)
+        async with AsyncExitStack() as stack:
+            if not send_header_only and not (send_pathsend and http_range is None):
+                file, opened_stat = await stack.enter_async_context(self._open_file())
 
-            if len(ranges) == 0:
-                send_file = partial(self._handle_simple, send, send_header_only, send_pathsend)
-            elif len(ranges) == 1:
-                start, end = ranges[0]
-                send_file = partial(self._handle_single_range, send, start, end, stat_result.st_size, send_header_only)
-                send_pathsend = False
+            if self.stat_result is None:
+                if opened_stat is not None:
+                    stat_result = opened_stat
+                else:
+                    try:
+                        stat_result = await anyio.to_thread.run_sync(os.stat, self.path)
+                    except FileNotFoundError:
+                        raise RuntimeError(f"File at path {self.path} does not exist.")
+                    if not stat.S_ISREG(stat_result.st_mode):
+                        raise RuntimeError(f"File at path {self.path} is not a file.")
+                self.set_stat_headers(stat_result)
             else:
-                send_file = partial(self._handle_multiple_ranges, send, ranges, stat_result.st_size, send_header_only)
-                send_pathsend = False
+                stat_result = self.stat_result
 
-        spec_version = tuple(map(int, scope.get("asgi", {}).get("spec_version", "2.0").split(".")))
-        if scope_type != "http" or send_header_only or send_pathsend or spec_version >= (2, 4):
-            await send_file()
-        else:
-            async with create_collapsing_task_group() as task_group:
+            if (
+                self.status_code != 200
+                or http_range is None
+                or (scope_type == "http" and scope["method"].upper() not in ("GET", "HEAD"))
+                or (http_if_range is not None and not self._should_use_range(http_if_range))
+            ):
+                send_file = partial(self._handle_simple, send, send_header_only, file)
+            else:
+                try:
+                    ranges = self._parse_range_header(http_range, stat_result.st_size)
+                except MalformedRangeHeader as exc:
+                    return await PlainTextResponse(exc.content, status_code=400)(scope, receive, send)
+                except RangeNotSatisfiable as exc:
+                    response = PlainTextResponse(status_code=416, headers={"Content-Range": f"bytes */{exc.max_size}"})
+                    return await response(scope, receive, send)
 
-                async def stream_file() -> None:
-                    await send_file()
-                    task_group.cancel_scope.cancel()
+                if len(ranges) == 0:
+                    send_file = partial(self._handle_simple, send, send_header_only, file)
+                elif len(ranges) == 1:
+                    start, end = ranges[0]
+                    send_file = partial(self._handle_single_range, send, start, end, stat_result.st_size, file)
+                else:
+                    send_file = partial(self._handle_multiple_ranges, send, ranges, stat_result.st_size, file)
 
-                task_group.start_soon(stream_file)
-                while True:
-                    if (await receive())["type"] == "http.disconnect":
+            spec_version = tuple(map(int, scope.get("asgi", {}).get("spec_version", "2.0").split(".")))
+            if scope_type != "http" or file is None or spec_version >= (2, 4):
+                await send_file()
+            else:
+                async with create_collapsing_task_group() as task_group:
+
+                    async def stream_file() -> None:
+                        await send_file()
                         task_group.cancel_scope.cancel()
-                        break
+
+                    task_group.start_soon(stream_file)
+                    while True:
+                        if (await receive())["type"] == "http.disconnect":
+                            task_group.cancel_scope.cancel()
+                            break
 
         if self.background is not None:
             await self.background()
 
     # TODO: Remove this wrapper once minimum AnyIO includes https://github.com/agronholm/anyio/pull/1314.
     @asynccontextmanager
-    async def _open_file(self) -> AsyncIterator[anyio.AsyncFile[bytes]]:
-        file = await anyio.open_file(self.path, mode="rb")
+    async def _open_file(self) -> AsyncIterator[tuple[anyio.AsyncFile[bytes], os.stat_result]]:
+        fd, stat_result = await anyio.to_thread.run_sync(_open_regular_file, self.path)
         try:
-            yield file
+            file = await anyio.open_file(fd, mode="rb")
+        except BaseException:  # pragma: no cover - closing fd if wrapping fails
+            os.close(fd)
+            raise
+        try:
+            yield file, stat_result
         finally:
             # Closing must finish even when the transfer is cancelled.
             with anyio.CancelScope(shield=True):
                 await file.aclose()
 
-    async def _handle_simple(self, send: Send, send_header_only: bool, send_pathsend: bool) -> None:
+    async def _handle_simple(
+        self,
+        send: Send,
+        send_header_only: bool,
+        file: anyio.AsyncFile[bytes] | None,
+    ) -> None:
         await send({"type": "http.response.start", "status": self.status_code, "headers": self.raw_headers})
         if send_header_only:
             await send({"type": "http.response.body", "body": b"", "more_body": False})
-        elif send_pathsend:
+        elif file is None:
             await send({"type": "http.response.pathsend", "path": str(self.path)})
         else:
-            async with self._open_file() as file:
-                more_body = True
-                while more_body:
-                    chunk = await file.read(self.chunk_size)
-                    more_body = len(chunk) == self.chunk_size
-                    await send({"type": "http.response.body", "body": chunk, "more_body": more_body})
+            more_body = True
+            while more_body:
+                chunk = await file.read(self.chunk_size)
+                more_body = len(chunk) == self.chunk_size
+                await send({"type": "http.response.body", "body": chunk, "more_body": more_body})
 
     async def _handle_single_range(
-        self, send: Send, start: int, end: int, file_size: int, send_header_only: bool
+        self,
+        send: Send,
+        start: int,
+        end: int,
+        file_size: int,
+        file: anyio.AsyncFile[bytes] | None,
     ) -> None:
         headers = MutableHeaders(raw=list(self.raw_headers))
         headers["content-range"] = f"bytes {start}-{end - 1}/{file_size}"
         headers["content-length"] = str(end - start)
         await send({"type": "http.response.start", "status": 206, "headers": headers.raw})
-        if send_header_only:
+        if file is None:
             await send({"type": "http.response.body", "body": b"", "more_body": False})
         else:
-            async with self._open_file() as file:
-                await file.seek(start)
-                more_body = True
-                while more_body:
-                    chunk = await file.read(min(self.chunk_size, end - start))
-                    start += len(chunk)
-                    more_body = len(chunk) == self.chunk_size and start < end
-                    await send({"type": "http.response.body", "body": chunk, "more_body": more_body})
+            await file.seek(start)
+            more_body = True
+            while more_body:
+                chunk = await file.read(min(self.chunk_size, end - start))
+                start += len(chunk)
+                more_body = len(chunk) == self.chunk_size and start < end
+                await send({"type": "http.response.body", "body": chunk, "more_body": more_body})
 
     async def _handle_multiple_ranges(
         self,
         send: Send,
         ranges: list[tuple[int, int]],
         file_size: int,
-        send_header_only: bool,
+        file: anyio.AsyncFile[bytes] | None,
     ) -> None:
         # In firefox and chrome, they use boundary with 95-96 bits entropy (that's roughly 13 bytes).
         boundary = token_hex(13)
@@ -474,27 +512,26 @@ class FileResponse(Response):
         headers["content-type"] = f"multipart/byteranges; boundary={boundary}"
         headers["content-length"] = str(content_length)
         await send({"type": "http.response.start", "status": 206, "headers": headers.raw})
-        if send_header_only:
+        if file is None:
             await send({"type": "http.response.body", "body": b"", "more_body": False})
         else:
-            async with self._open_file() as file:
-                for start, end in ranges:
-                    await send({"type": "http.response.body", "body": header_generator(start, end), "more_body": True})
-                    await file.seek(start)
-                    while start < end:
-                        chunk = await file.read(min(self.chunk_size, end - start))
-                        if not chunk:
-                            raise RuntimeError(f"File at path {self.path} is shorter than expected.")
-                        start += len(chunk)
-                        await send({"type": "http.response.body", "body": chunk, "more_body": True})
-                    await send({"type": "http.response.body", "body": b"\r\n", "more_body": True})
-                await send(
-                    {
-                        "type": "http.response.body",
-                        "body": f"--{boundary}--".encode("latin-1"),
-                        "more_body": False,
-                    }
-                )
+            for start, end in ranges:
+                await send({"type": "http.response.body", "body": header_generator(start, end), "more_body": True})
+                await file.seek(start)
+                while start < end:
+                    chunk = await file.read(min(self.chunk_size, end - start))
+                    if not chunk:
+                        raise RuntimeError(f"File at path {self.path} is shorter than expected.")
+                    start += len(chunk)
+                    await send({"type": "http.response.body", "body": chunk, "more_body": True})
+                await send({"type": "http.response.body", "body": b"\r\n", "more_body": True})
+            await send(
+                {
+                    "type": "http.response.body",
+                    "body": f"--{boundary}--".encode("latin-1"),
+                    "more_body": False,
+                }
+            )
 
     def _should_use_range(self, http_if_range: str) -> bool:
         if http_if_range.startswith("W/"):

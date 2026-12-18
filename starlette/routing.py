@@ -7,7 +7,6 @@ import re
 import traceback
 import types
 import warnings
-import weakref
 from collections.abc import Awaitable, Callable, Collection, Generator, Sequence
 from contextlib import AbstractAsyncContextManager, AbstractContextManager, asynccontextmanager
 from enum import Enum
@@ -17,15 +16,7 @@ from typing import Any, TypeVar
 from starlette._exception_handler import wrap_app_handling_exceptions
 from starlette._utils import get_route_path, is_async_callable, parse_host_header
 from starlette.concurrency import run_in_threadpool
-from starlette.convertors import (
-    CONVERTOR_TYPES,
-    Convertor,
-    FloatConvertor,
-    IntegerConvertor,
-    PathConvertor,
-    StringConvertor,
-    UUIDConvertor,
-)
+from starlette.convertors import CONVERTOR_TYPES, Convertor, PathConvertor, StringConvertor
 from starlette.datastructures import URL, Headers, URLPath
 from starlette.exceptions import HTTPException, StarletteDeprecationWarning
 from starlette.middleware import Middleware
@@ -142,22 +133,37 @@ def compile_path(
 
     idx = 0
     param_convertors = {}
+    prev_in_segment = False
+    prev_was_path = False
     for match in PARAM_REGEX.finditer(path):
         param_name, convertor_type = match.groups("str")
         convertor_type = convertor_type.lstrip(":")
         assert convertor_type in CONVERTOR_TYPES, f"Unknown path convertor '{convertor_type}'"
         convertor = CONVERTOR_TYPES[convertor_type]
 
-        path_regex += re.escape(path[idx : match.start()])
-        path_regex += f"(?P<{param_name}>{convertor.regex})"
+        literal = path[idx : match.start()]
+        if "/" in literal:
+            prev_in_segment = False
 
-        path_format += path[idx : match.start()]
+        convertor_regex = convertor.regex
+        if prev_in_segment and convertor_regex == StringConvertor.regex:
+            convertor_regex = f"(?:(?!{re.escape(literal)})[^/])+" if literal else "[^/]"
+        elif prev_was_path and convertor_regex == PathConvertor.regex:
+            convertor_regex = f"(?:(?!{re.escape(literal)}).)*" if literal else ""
+
+        path_regex += re.escape(literal)
+        path_regex += f"(?P<{param_name}>{convertor_regex})"
+
+        path_format += literal
         path_format += "{%s}" % param_name
 
         if param_name in param_convertors:
             duplicated_params.add(param_name)
 
         param_convertors[param_name] = convertor
+        if convertor.regex in (StringConvertor.regex, PathConvertor.regex):
+            prev_in_segment = True
+        prev_was_path = convertor.regex == PathConvertor.regex
 
         idx = match.end()
 
@@ -179,170 +185,7 @@ def compile_path(
 
     # Host names are case-insensitive (RFC 9110, section 4.2.3).
     flags = re.IGNORECASE if is_host else 0
-    compiled = re.compile(path_regex, flags)
-    key = id(compiled)
-    if key not in _PATH_MATCHERS:
-        matcher = _compile_path_matcher(path)
-        if matcher is not None:
-            _PATH_MATCHERS[key] = matcher
-            weakref.finalize(compiled, _PATH_MATCHERS.pop, key, None)
-    return compiled, path_format, param_convertors
-
-
-_Matcher = Callable[[str], dict[str, str] | None]
-_NON_SLASH_CONVERTOR_REGEXES = frozenset(
-    {StringConvertor.regex, IntegerConvertor.regex, FloatConvertor.regex, UUIDConvertor.regex}
-)
-_PATH_MATCHERS: dict[int, _Matcher] = {}
-
-
-def _make_rfind_matcher(
-    literals: list[str],
-    param_names: list[str],
-    min_len: int,
-    *,
-    reject_newline: bool = False,
-) -> _Matcher:
-    prefix, suffix = literals[0], literals[-1]
-    min_total = len(prefix) + len(suffix)
-    suffix_len = len(suffix)
-    prefix_len = len(prefix)
-    k = len(param_names)
-    min_left = [0] * k
-    acc = 0
-    for i in range(1, k):
-        acc += min_len + (len(literals[i - 1]) if i > 1 else 0)
-        min_left[i] = acc
-
-    def match(text: str) -> dict[str, str] | None:
-        if (
-            (reject_newline and "\n" in text)
-            or len(text) < min_total
-            or not text.startswith(prefix)
-            or not text.endswith(suffix)
-        ):
-            return None
-        inner = text[prefix_len : len(text) - suffix_len]
-        values = [""] * k
-        cur_end = len(inner)
-        for i in range(k - 1, 0, -1):
-            sep = literals[i]
-            limit = cur_end - min_len
-            if limit < min_left[i]:
-                return None
-            if sep:
-                pos = inner.rfind(sep, min_left[i], limit)
-                if pos == -1:
-                    return None
-                values[i] = inner[pos + len(sep) : cur_end]
-                cur_end = pos
-            else:
-                values[i] = inner[limit:cur_end]
-                cur_end = limit
-        values[0] = inner[:cur_end]
-        return dict(zip(param_names, values))
-
-    return match
-
-
-def _make_regex_matcher(prefix: str, suffix: str, rx: Pattern[str]) -> _Matcher:
-    def match(value: str) -> dict[str, str] | None:
-        if not value.startswith(prefix) or not value.endswith(suffix):
-            return None
-        m = rx.match(value)
-        return m.groupdict() if m else None
-
-    return match
-
-
-def _parse_segment_tokens(segment: str) -> tuple[list[str], list[str], list[Convertor[Any]]]:
-    literals: list[str] = []
-    param_names: list[str] = []
-    convertors: list[Convertor[Any]] = []
-    idx = 0
-    for match in PARAM_REGEX.finditer(segment):
-        param_name, convertor_type = match.groups("str")
-        convertors.append(CONVERTOR_TYPES[convertor_type.lstrip(":")])
-        literals.append(segment[idx : match.start()])
-        param_names.append(param_name)
-        idx = match.end()
-    literals.append(segment[idx:])
-    return literals, param_names, convertors
-
-
-def _compile_path_matcher(path: str) -> _Matcher | None:
-    is_host = not path.startswith("/")
-    literals, param_names, convertors = _parse_segment_tokens(path)
-    if len(param_names) < 2:
-        return None
-
-    if is_host:
-        literals = [lit.lower() for lit in literals]
-        if not literals[-1].endswith("]"):
-            literals[-1] = literals[-1].rsplit(":", 1)[0]
-
-    if all(c.regex == PathConvertor.regex for c in convertors) and not any("\n" in lit for lit in literals):
-        return _make_rfind_matcher(literals, param_names, min_len=0, reject_newline=True)
-
-    if not all(c.regex in _NON_SLASH_CONVERTOR_REGEXES for c in convertors):
-        return None
-
-    if is_host:
-        parsed_segments = [(literals, param_names, convertors)]
-    else:
-        parsed_segments = [_parse_segment_tokens(seg) for seg in path.split("/")]
-        if not any(len(names) >= 2 for _, names, _ in parsed_segments):
-            return None
-
-    segment_matchers: list[str | _Matcher] = []
-    for seg_lits, seg_names, seg_convs in parsed_segments:
-        if not seg_names:
-            segment_matchers.append(seg_lits[0])
-        elif len(seg_names) >= 2 and all(c.regex == StringConvertor.regex for c in seg_convs):
-            segment_matchers.append(_make_rfind_matcher(seg_lits, seg_names, min_len=1))
-        else:
-            prefix, suffix = seg_lits[0], seg_lits[-1]
-            seg_regex = "^" + "".join(
-                re.escape(lit) + f"(?P<{name}>{conv.regex})" for lit, name, conv in zip(seg_lits, seg_names, seg_convs)
-            )
-            seg_regex += re.escape(suffix) + r"\Z"
-            segment_matchers.append(_make_regex_matcher(prefix, suffix, re.compile(seg_regex)))
-
-    num_segments = len(segment_matchers)
-
-    def match_path(value: str) -> dict[str, str] | None:
-        parts = [value] if is_host else value.split("/")
-        if len(parts) != num_segments:
-            return None
-        matched: dict[str, str] = {}
-        for matcher, part in zip(segment_matchers, parts):
-            if isinstance(matcher, str):
-                if part != matcher:
-                    return None
-            else:
-                seg_params = matcher(part)
-                if seg_params is None:
-                    return None
-                matched.update(seg_params)
-        return matched
-
-    return match_path
-
-
-def _match_route(
-    regex: Pattern[str],
-    convertors: dict[str, Convertor[Any]],
-    value: str,
-) -> dict[str, Any] | None:
-    matcher = _PATH_MATCHERS.get(id(regex))
-    if matcher is not None:
-        raw_params = matcher(value)
-    else:
-        match = regex.match(value)
-        raw_params = match.groupdict() if match else None
-    if raw_params is None:
-        return None
-    return {key: convertors[key].convert(val) for key, val in raw_params.items()}
+    return re.compile(path_regex, flags), path_format, param_convertors
 
 
 class BaseRoute:
@@ -424,8 +267,11 @@ class Route(BaseRoute):
         path_params: dict[str, Any]
         if scope["type"] == "http":
             route_path = get_route_path(scope)
-            matched_params = _match_route(self.path_regex, self.param_convertors, route_path)
-            if matched_params is not None:
+            match = self.path_regex.match(route_path)
+            if match:
+                matched_params = match.groupdict()
+                for key, value in matched_params.items():
+                    matched_params[key] = self.param_convertors[key].convert(value)
                 path_params = dict(scope.get("path_params", {}))
                 path_params.update(matched_params)
                 child_scope = {"endpoint": self.endpoint, "path_params": path_params}
@@ -506,8 +352,11 @@ class WebSocketRoute(BaseRoute):
         path_params: dict[str, Any]
         if scope["type"] == "websocket":
             route_path = get_route_path(scope)
-            matched_params = _match_route(self.path_regex, self.param_convertors, route_path)
-            if matched_params is not None:
+            match = self.path_regex.match(route_path)
+            if match:
+                matched_params = match.groupdict()
+                for key, value in matched_params.items():
+                    matched_params[key] = self.param_convertors[key].convert(value)
                 path_params = dict(scope.get("path_params", {}))
                 path_params.update(matched_params)
                 child_scope = {"endpoint": self.endpoint, "path_params": path_params}
@@ -658,8 +507,11 @@ class Host(BaseRoute):
                 return Match.NONE, {}
             host = parsed_host.host.lower()
 
-            matched_params = _match_route(self.host_regex, self.param_convertors, host)
-            if matched_params is not None:
+            match = self.host_regex.match(host)
+            if match:
+                matched_params = match.groupdict()
+                for key, value in matched_params.items():
+                    matched_params[key] = self.param_convertors[key].convert(value)
                 path_params = dict(scope.get("path_params", {}))
                 path_params.update(matched_params)
                 child_scope = {"path_params": path_params, "endpoint": self.app}

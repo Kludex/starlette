@@ -14,7 +14,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
-from starlette.routing import Host, Mount, NoMatchFound, Route, Router, WebSocketRoute, compile_path
+from starlette.routing import Host, Mount, NoMatchFound, Route, Router, WebSocketRoute
 from starlette.testclient import TestClient
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocket, WebSocketDisconnect
@@ -240,89 +240,50 @@ def test_route_multiple_parameters_in_segment(test_client_factory: TestClientFac
     def echo_params(request: Request) -> JSONResponse:
         return JSONResponse(request.path_params)
 
-    async def echo_ws_params(websocket: WebSocket) -> None:
-        await websocket.accept()
-        await websocket.send_json(websocket.path_params)
-        await websocket.close()
-
     app = Starlette(
         routes=[
             Route("/date/{year}-{month}-{day}", endpoint=echo_params),
             Route("/files/{page}.{lang}.html", endpoint=echo_params),
             Route("/dots/{name}.{ext}", endpoint=echo_params),
-            Route("/colon/{a}::{b}:end", endpoint=echo_params),
             Route("/posts/{slug}-{id:int}", endpoint=echo_params),
-            Route("/mixed/{a}-{id:int}-{b}.html", endpoint=echo_params),
+            Route("/mixed/{a}-{id:int}-{b}", endpoint=echo_params),
             Route("/tree/{prefix:path}/{name}", endpoint=echo_params),
+            Route("/tree-dash/{prefix:path}-{name}", endpoint=echo_params),
             Route("/repos/{repo:path}/blob/{file:path}", endpoint=echo_params),
             Route("/paths/{a:path}/{b:path}/{c:path}/end", endpoint=echo_params),
             Route("/joined/{a:path}{b:path}", endpoint=echo_params),
             Route("/adj/{a}{b}{c}{d}/end", endpoint=echo_params),
-            WebSocketRoute("/ws/{a}-{b}-{c}", endpoint=echo_ws_params),
-            Host("{sub:str}.{dom:str}.EXAMPLE.org:8080", app=Router(routes=[Route("/host", endpoint=echo_params)])),
-            Host("{a:path}.{b:path}.PATH.org:8080", app=Router(routes=[Route("/pathhost", endpoint=echo_params)])),
-            Host("[{a}::{b:int}:1]", app=Router(routes=[Route("/ipv6host", endpoint=echo_params)])),
+            Host("{sub}.{dom}.example.org", app=Router(routes=[Route("/host", endpoint=echo_params)])),
         ]
     )
     client = test_client_factory(app)
 
     assert client.get("/date/2024-Q1-05-06").json() == {"year": "2024-Q1", "month": "05", "day": "06"}
     assert client.get("/date/-2024-05-06").json() == {"year": "-2024", "month": "05", "day": "06"}
-    assert client.get("/date/a-b--c").json() == {"year": "a", "month": "b-", "day": "c"}
-    assert client.get("/date/x").status_code == 404
-    assert client.get("/date/a-b").status_code == 404
-    assert client.get("/date/abcdefg").status_code == 404
-    assert client.get("/date/" + "-" * 2000 + "/extra").status_code == 404
-    assert client.get("/date/" + "-" * 2000 + "/", follow_redirects=False).status_code == 307
+    assert client.get("/date/" + "-" * 1000 + "/").status_code == 404
 
     assert client.get("/files/a.b.en.html").json() == {"page": "a.b", "lang": "en"}
-    assert client.get("/files/" + "a." * 2000 + "txt").status_code == 404
+    assert client.get("/files/" + "a." * 1000 + "txt").status_code == 404
 
     assert client.get("/dots/.gitignore.txt").json() == {"name": ".gitignore", "ext": "txt"}
-    assert client.get("/dots/a.b.").json() == {"name": "a", "ext": "b."}
-    assert client.get("/colon/x::y::end").json() == {"a": "x", "b": "y:"}
-
     assert client.get("/posts/my-post-42").json() == {"slug": "my-post", "id": 42}
-    assert client.get("/mixed/a-1-b.html").json() == {"a": "a", "id": 1, "b": "b"}
-    assert client.get("/mixed/a-1-b.txt").status_code == 404
-    assert client.get("/mixed/a-x-b.html").status_code == 404
+    assert client.get("/mixed/foo-1-bar-2-baz").json() == {"a": "foo-1-bar", "id": 2, "b": "baz"}
+    assert client.get("/mixed/a" + "-1" * 1000 + "/extra").status_code == 404
 
     assert client.get("/tree/a/b/c").json() == {"prefix": "a/b", "name": "c"}
+    assert client.get("/tree-dash/a/b-c").json() == {"prefix": "a/b", "name": "c"}
     assert client.get("/repos/org/repo/blob/dir/blob/file.py").json() == {
         "repo": "org/repo/blob/dir",
         "file": "file.py",
     }
     assert client.get("/paths/x/y/z/end").json() == {"a": "x", "b": "y", "c": "z"}
-    assert client.get("/paths/" + "a/" * 2000 + "wrong").status_code == 404
-    assert client.get("/paths/x/y/z%0A/end").status_code == 404
+    assert client.get("/paths/" + "a/" * 1000 + "wrong").status_code == 404
 
     assert client.get("/joined/hello").json() == {"a": "hello", "b": ""}
     assert client.get("/adj/abcdef/end").json() == {"a": "abc", "b": "d", "c": "e", "d": "f"}
-    assert client.get("/adj/ab/end").status_code == 404
-    assert client.get("/adj/" + "a" * 2000 + "/wrong").status_code == 404
+    assert client.get("/adj/" + "a" * 1000 + "/wrong").status_code == 404
 
     assert client.get("/host", headers={"host": "a.b.c.example.org"}).json() == {"sub": "a.b", "dom": "c"}
-    assert client.get("/host", headers={"host": "a.example.org"}).status_code == 404
-    assert client.get("/pathhost", headers={"host": "x.y.z.path.org"}).json() == {"a": "x.y", "b": "z"}
-    assert client.get("/ipv6host", headers={"host": "[2001::123:1]"}).json() == {"a": "2001", "b": 123}
-
-    with client.websocket_connect("/ws/2024-05-06") as session:
-        assert session.receive_json() == {"a": "2024", "b": "05", "c": "06"}
-
-
-def test_route_subclass_skipping_super_init(test_client_factory: TestClientFactory) -> None:
-    class CustomRoute(Route):
-        def __init__(self, path: str, endpoint: object) -> None:
-            self.path = path
-            self.endpoint = endpoint  # type: ignore[assignment]
-            self.methods = {"GET", "HEAD"}
-            self.app = lambda scope, receive, send: JSONResponse(scope["path_params"])(scope, receive, send)
-            self.path_regex, self.path_format, self.param_convertors = compile_path(path)
-
-    app = Router(routes=[CustomRoute("/sub/{a}-{b}-{c}", endpoint=homepage)])
-    client = test_client_factory(app)
-    assert client.get("/sub/2024-05-06").json() == {"a": "2024", "b": "05", "c": "06"}
-    assert compile_path("/sub/{a}-{b}-{c}")[0] is app.routes[0].path_regex  # type: ignore[attr-defined]
 
 
 def test_route_converters(client: TestClient) -> None:

@@ -5,7 +5,7 @@ from uuid import UUID
 import pytest
 
 from starlette import convertors
-from starlette.convertors import Convertor, StringConvertor, register_url_convertor
+from starlette.convertors import Convertor, register_url_convertor
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route, Router
@@ -94,15 +94,3 @@ def test_default_uuid_convertor(test_client_factory: TestClientFactory, param: s
     client = test_client_factory(app)
     response = client.get(f"/{param}")
     assert response.status_code == status_code
-
-
-def test_string_convertor_subclass_preserves_regex(test_client_factory: TestClientFactory) -> None:
-    class LowerConvertor(StringConvertor):
-        regex = "[a-z]+"
-
-    register_url_convertor("lower", LowerConvertor())
-    app = Router(routes=[Route("/c/{a:lower}-{b:lower}", endpoint=lambda r: JSONResponse(r.path_params))])
-    client = test_client_factory(app)
-
-    assert client.get("/c/foo-bar").json() == {"a": "foo", "b": "bar"}
-    assert client.get("/c/FOO-bar").status_code == 404

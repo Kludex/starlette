@@ -29,6 +29,11 @@ def build_router(groups: int) -> Router:
 
 LARGE_ROUTER = build_router(groups=30)  # 120 routes
 SMALL_ROUTER = build_router(groups=5)  # 20 routes
+COMPOUND_ROUTER = Router(
+    routes=[Route("/date/{year}-{month}-{day}", endpoint, methods=["GET"])],
+    redirect_slashes=False,
+)
+COMPOUND_MISS_PATH = "/date/" + "-" * 200 + "/"
 
 
 def http_scope(method: str, path: str) -> Scope:
@@ -69,3 +74,13 @@ def test_routing_method_not_allowed(asgi_runner: ASGIRunner, benchmark: Benchmar
 def test_routing_small_app(asgi_runner: ASGIRunner, benchmark: BenchmarkFixture) -> None:
     messages = benchmark(dispatch, asgi_runner, SMALL_ROUTER, "GET", "/resources4/7")
     assert messages[0]["status"] == 200
+
+
+def test_routing_compound_segment_hit(asgi_runner: ASGIRunner, benchmark: BenchmarkFixture) -> None:
+    messages = benchmark(dispatch, asgi_runner, COMPOUND_ROUTER, "GET", "/date/2026-12-18")
+    assert messages[0]["status"] == 200
+
+
+def test_routing_compound_segment_miss(asgi_runner: ASGIRunner, benchmark: BenchmarkFixture) -> None:
+    messages = benchmark(dispatch, asgi_runner, COMPOUND_ROUTER, "GET", COMPOUND_MISS_PATH)
+    assert messages[0]["status"] == 404

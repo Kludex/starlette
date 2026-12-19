@@ -722,6 +722,35 @@ def test_multipart_boundary_exceeds_limit(
         (Starlette(routes=[Mount("/", app=app)]), does_not_raise()),
     ],
 )
+def test_duplicate_content_disposition_header(
+    app: ASGIApp,
+    expectation: AbstractContextManager[Exception],
+    test_client_factory: TestClientFactory,
+) -> None:
+    client = test_client_factory(app)
+    body = (
+        b"--boundary\r\n"
+        b'Content-Disposition: form-data; name="a"; filename="a.txt"\r\n'
+        b'Content-Disposition: form-data; name="b"; filename="b.txt"\r\n'
+        b"\r\nhello\r\n--boundary--\r\n"
+    )
+    with expectation:
+        response = client.post(
+            "/",
+            content=body,
+            headers={"Content-Type": "multipart/form-data; boundary=boundary"},
+        )
+        assert response.status_code == 400
+        assert response.text == 'Duplicate "Content-Disposition" header.'
+
+
+@pytest.mark.parametrize(
+    "app,expectation",
+    [
+        (app, pytest.raises(MultiPartException)),
+        (Starlette(routes=[Mount("/", app=app)]), does_not_raise()),
+    ],
+)
 def test_multipart_headers_exceed_limit(
     app: ASGIApp,
     expectation: AbstractContextManager[Exception],

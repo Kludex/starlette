@@ -502,7 +502,7 @@ class Host(BaseRoute):
         if scope["type"] in ("http", "websocket"):  # pragma:no branch
             headers = Headers(scope=scope)
             parsed_host = parse_host_header(headers.get("host"))
-            if parsed_host is None:
+            if parsed_host is None or not parsed_host.is_valid_port:
                 return Match.NONE, {}
             host = parsed_host.host.lower()
 

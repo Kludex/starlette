@@ -51,14 +51,15 @@ def test_trusted_host_middleware(test_client_factory: TestClientFactory) -> None
         ("api_service", 200),
         ("api_service:000080", 200),
         ("api_service:65535", 200),
-        ("api_service:65536", 200),
-        ("api_service:100000", 200),
+        ("api_service:65536", 400),
+        ("api_service:100000", 400),
         ("api_service:8000", 200),
         ("api_service/evil", 400),
         ("api_service?evil", 400),
         ("api_service#evil", 400),
         ("api_service@attacker", 400),
         ("api service", 400),
+        ("[::1]:65536", 400),
     ],
 )
 def test_trusted_host_middleware_ipv6(test_client_factory: TestClientFactory, host: str, status_code: int) -> None:

@@ -29,7 +29,10 @@ def build_router(groups: int) -> Router:
 
 LARGE_ROUTER = build_router(groups=30)  # 120 routes
 SMALL_ROUTER = build_router(groups=5)  # 20 routes
-COMPOUND_ROUTER = Router(routes=[Route("/date/{year}-{month}-{day}", endpoint, methods=["GET"])])
+COMPOUND_ROUTER = Router(
+    routes=[Route("/date/{year}-{month}-{day}", endpoint, methods=["GET"])],
+    redirect_slashes=False,
+)
 COMPOUND_MISS_PATH = "/date/" + "-" * 200 + "/"
 
 

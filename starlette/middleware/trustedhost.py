@@ -39,7 +39,7 @@ class TrustedHostMiddleware:
 
         headers = Headers(scope=scope)
         parsed_host = parse_host_header(headers.get("host"))
-        if parsed_host is None:
+        if parsed_host is None or not parsed_host.is_valid_port:
             await PlainTextResponse("Invalid host header", status_code=400)(scope, receive, send)
             return
         host = parsed_host.host.lower()

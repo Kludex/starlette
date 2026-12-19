@@ -578,11 +578,18 @@ def test_host_routing_rejects_invalid_hosts(test_client_factory: TestClientFacto
     assert response.status_code == 404
 
 
-@pytest.mark.parametrize("host", ["api.example.org:000080", "api.example.org:65536", "api.example.org:100000"])
-def test_host_routing_ignores_port(host: str, test_client_factory: TestClientFactory) -> None:
+@pytest.mark.parametrize(
+    ("host", "status_code"),
+    [
+        ("api.example.org:000080", 200),
+        ("api.example.org:65536", 404),
+        ("api.example.org:100000", 404),
+    ],
+)
+def test_host_routing_ignores_port(host: str, status_code: int, test_client_factory: TestClientFactory) -> None:
     client = test_client_factory(mixed_hosts_app, base_url="https://api.example.org/")
     response = client.get("/users", headers={"host": host})
-    assert response.status_code == 200
+    assert response.status_code == status_code
 
 
 def test_host_routing_ip_literals(test_client_factory: TestClientFactory) -> None:

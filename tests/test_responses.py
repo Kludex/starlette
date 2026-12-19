@@ -252,7 +252,6 @@ def test_file_response(tmp_path: Path, test_client_factory: TestClientFactory) -
     assert filled_by_bg_task == "6, 7, 8, 9"
 
 
-@pytest.mark.anyio
 async def test_file_response_on_head_method(tmp_path: Path) -> None:
     path = tmp_path / "xyz"
     content = b"<file content>" * 1000
@@ -440,7 +439,6 @@ def test_file_response_ignores_weak_if_range(tmp_path: Path, test_client_factory
     assert "content-range" not in response.headers
 
 
-@pytest.mark.anyio
 async def test_file_response_with_pathsend(tmpdir: Path) -> None:
     path = tmpdir / "xyz"
     content = b"<file content>" * 1000
@@ -498,7 +496,6 @@ def scope(request: pytest.FixtureRequest) -> Scope:
     }
 
 
-@pytest.mark.anyio
 @pytest.mark.parametrize("spec_version", [None, "2.3"])
 async def test_file_response_stops_on_disconnect(
     file_path: tuple[Path, list[anyio.AsyncFile[bytes]]], scope: Scope, spec_version: str | None
@@ -541,7 +538,6 @@ async def test_file_response_stops_on_disconnect(
     assert background_ran
 
 
-@pytest.mark.anyio
 @pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
 async def test_file_response_closes_on_cancellation(
     file_path: tuple[Path, list[anyio.AsyncFile[bytes]]], scope: Scope, spec_version: str
@@ -571,7 +567,6 @@ async def test_file_response_closes_on_cancellation(
     assert files[0].closed
 
 
-@pytest.mark.anyio
 @pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
 async def test_file_response_closes_on_send_error(
     file_path: tuple[Path, list[anyio.AsyncFile[bytes]]], scope: Scope, spec_version: str
@@ -837,7 +832,6 @@ def test_streaming_response_memoryview(test_client_factory: TestClientFactory) -
     assert response.content == b"\xc0\xf5"
 
 
-@pytest.mark.anyio
 async def test_streaming_response_typed_memoryview() -> None:
     bodies: list[bytes | memoryview] = []
 
@@ -854,7 +848,6 @@ async def test_streaming_response_typed_memoryview() -> None:
     assert bytes(bodies[0]) == b"01234567"
 
 
-@pytest.mark.anyio
 async def test_streaming_response_non_contiguous_memoryview() -> None:
     bodies: list[bytes | memoryview] = []
 
@@ -871,7 +864,6 @@ async def test_streaming_response_non_contiguous_memoryview() -> None:
     assert bytes(bodies[0]) == b"0246"
 
 
-@pytest.mark.anyio
 async def test_streaming_response_stops_if_receiving_http_disconnect() -> None:
     streamed = 0
 
@@ -902,7 +894,6 @@ async def test_streaming_response_stops_if_receiving_http_disconnect() -> None:
     assert not cancel_scope.cancel_called, "Content streaming should stop itself."
 
 
-@pytest.mark.anyio
 async def test_streaming_response_on_client_disconnects() -> None:
     chunks = bytearray()
     streamed = False
@@ -935,7 +926,6 @@ async def test_streaming_response_on_client_disconnects() -> None:
     await stream.aclose()
 
 
-@pytest.mark.anyio
 async def test_streaming_response_runs_background_on_websocket_scope() -> None:
     background_called = False
     sent: list[Message] = []
@@ -1285,7 +1275,6 @@ def test_file_response_multiple_calls(file_response_client: TestClient) -> None:
     assert response.headers["content-type"] == "text/plain; charset=utf-8"
 
 
-@pytest.mark.anyio
 async def test_file_response_multi_small_chunk_size(readme_file: Path) -> None:
     class SmallChunkSizeFileResponse(FileResponse):
         chunk_size = 10
@@ -1342,7 +1331,6 @@ async def test_file_response_multi_small_chunk_size(readme_file: Path) -> None:
     ]
 
 
-@pytest.mark.anyio
 async def test_file_response_multi_range_unexpected_eof(tmp_path: Path) -> None:
     path = tmp_path / "file.txt"
     path.write_bytes(b"0123456789")

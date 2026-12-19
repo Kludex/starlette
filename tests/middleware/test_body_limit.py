@@ -72,7 +72,6 @@ def test_route_override_applies_when_middleware_defers_response_start(test_clien
     assert response.text == "response"
 
 
-@pytest.mark.anyio
 async def test_content_length_rejects_before_receiving_body() -> None:
     async def app(scope: Scope, receive: Receive, send: Send) -> None:
         await receive()
@@ -97,7 +96,6 @@ async def test_content_length_rejects_before_receiving_body() -> None:
     assert sent[0]["status"] == 413
 
 
-@pytest.mark.anyio
 async def test_received_bytes_are_counted_without_content_length() -> None:
     messages = iter(
         [
@@ -141,7 +139,6 @@ def test_received_bytes_are_counted_with_unreliable_content_length(test_client_f
     assert response.content == b"12345"
 
 
-@pytest.mark.anyio
 async def test_limit_exceeded_after_response_started_is_raised() -> None:
     messages = iter(
         [
@@ -170,7 +167,6 @@ async def test_limit_exceeded_after_response_started_is_raised() -> None:
     assert exc_info.value.status_code == 413
 
 
-@pytest.mark.anyio
 async def test_non_http_scope_is_unchanged() -> None:
     received_scope: Scope | None = None
 
@@ -193,7 +189,6 @@ async def test_non_http_scope_is_unchanged() -> None:
     assert MAX_BODY_SIZE_SCOPE_KEY not in scope
 
 
-@pytest.mark.anyio
 async def test_non_request_message_passes_through() -> None:
     message: Message = {"type": "http.disconnect"}
     received: Message | None = None
@@ -216,7 +211,6 @@ async def test_non_request_message_passes_through() -> None:
     assert received is message
 
 
-@pytest.mark.anyio
 async def test_existing_scope_limit_is_restored() -> None:
     async def app(scope: Scope, receive: Receive, send: Send) -> None:
         assert scope[MAX_BODY_SIZE_SCOPE_KEY] == 5

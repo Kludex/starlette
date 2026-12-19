@@ -234,7 +234,6 @@ def test_gzip_ignored_on_server_sent_events(test_client_factory: TestClientFacto
     assert "Content-Length" not in response.headers
 
 
-@pytest.mark.anyio
 @pytest.mark.parametrize("encoding", ["gzip", "identity"])
 async def test_gzip_passes_through_early_hints(encoding: str) -> None:
     async def app(scope: Scope, receive: Receive, send: Send) -> None:
@@ -268,7 +267,6 @@ async def test_gzip_passes_through_early_hints(encoding: str) -> None:
     assert body == b"hello"
 
 
-@pytest.mark.anyio
 async def test_gzip_ignored_for_pathsend_responses(tmpdir: Path) -> None:
     path = tmpdir / "example.txt"
     with path.open("w") as file:
@@ -521,7 +519,6 @@ def test_gzip_excluded_content_type_trailers(test_client_factory: TestClientFact
     assert response.extensions["http.response.trailers"] == [(b"grpc-status", b"0")]
 
 
-@pytest.mark.anyio
 async def test_gzip_sends_response_start_before_first_body_when_not_compressed() -> None:
     events: list[Message] = []
     start_sent = anyio.Event()

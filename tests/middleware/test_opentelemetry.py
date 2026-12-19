@@ -135,7 +135,6 @@ def test_provider_configured_after_middleware_stack_is_built(
         provider.shutdown()
 
 
-@pytest.mark.anyio
 @pytest.mark.parametrize("global_noop", [False, True])
 async def test_explicit_tracer_provider(
     monkeypatch: pytest.MonkeyPatch,
@@ -168,7 +167,6 @@ async def test_explicit_tracer_provider(
         provider.shutdown()
 
 
-@pytest.mark.anyio
 async def test_explicit_noop_tracer_provider(
     tracer_provider: tuple[TracerProvider, InMemorySpanExporter],
 ) -> None:
@@ -488,7 +486,6 @@ def test_http_span_without_starlette_app(
     assert "http.route" not in span.attributes
 
 
-@pytest.mark.anyio
 async def test_http_span_handles_optional_scope_values(
     tracer_provider: tuple[TracerProvider, InMemorySpanExporter],
 ) -> None:

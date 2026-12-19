@@ -591,7 +591,6 @@ def test_urlencoded_max_part_size_is_customizable(
         assert res.text == "Field exceeded maximum size of 10KB."
 
 
-@pytest.mark.anyio
 async def test_urlencoded_limits_stop_parsing_within_a_single_chunk() -> None:
     async def single_chunk(body: bytes) -> AsyncGenerator[bytes, None]:
         yield body
@@ -1071,7 +1070,6 @@ def test_max_part_size_exceeds_custom_limit(
         assert response.text == "Part exceeded maximum size of 10KB."
 
 
-@pytest.mark.anyio
 async def test_multipart_closes_tempfile_on_stream_error() -> None:
     async def stream() -> AsyncGenerator[bytes, None]:
         yield (
@@ -1139,7 +1137,6 @@ def test_form_message_is_deprecated() -> None:
         FormMessage(1)
 
 
-@pytest.mark.anyio
 async def test_urlencoded_stream_without_empty_final_chunk() -> None:
     async def stream() -> AsyncGenerator[bytes, None]:
         yield b"first=one&second=two"

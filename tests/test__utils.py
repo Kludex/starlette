@@ -104,7 +104,6 @@ def test_get_route_path(scope: Scope, expected_result: str) -> None:
     assert get_route_path(scope) == expected_result
 
 
-@pytest.mark.anyio
 async def test_collapsing_task_group_one_exc() -> None:
     class MyException(Exception):
         pass
@@ -114,7 +113,6 @@ async def test_collapsing_task_group_one_exc() -> None:
             raise MyException
 
 
-@pytest.mark.anyio
 async def test_collapsing_task_group_two_exc() -> None:
     class MyException(Exception):
         pass

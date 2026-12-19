@@ -261,7 +261,6 @@ def test_contextvars(
     assert response.status_code == 200, response.content
 
 
-@pytest.mark.anyio
 async def test_run_background_tasks_even_if_client_disconnects() -> None:
     # test for https://github.com/Kludex/starlette/issues/1438
     response_complete = anyio.Event()
@@ -352,7 +351,6 @@ def test_exception_can_be_caught(test_client_factory: TestClientFactory) -> None
     assert response.text == "TEST"
 
 
-@pytest.mark.anyio
 async def test_do_not_block_on_background_tasks() -> None:
     response_complete = anyio.Event()
     events: list[str | Message] = []
@@ -407,7 +405,6 @@ async def test_do_not_block_on_background_tasks() -> None:
     ]
 
 
-@pytest.mark.anyio
 async def test_run_context_manager_exit_even_if_client_disconnects() -> None:
     # test for https://github.com/Kludex/starlette/issues/1678#issuecomment-1172916042
     response_complete = anyio.Event()
@@ -769,7 +766,6 @@ def test_read_request_stream_in_dispatch_after_app_calls_body(
     assert response.status_code == 200
 
 
-@pytest.mark.anyio
 async def test_read_request_stream_in_dispatch_wrapping_app_calls_body() -> None:
     async def endpoint(scope: Scope, receive: Receive, send: Send) -> None:
         request = Request(scope, receive)
@@ -888,7 +884,6 @@ def test_read_request_body_in_dispatch_after_app_calls_body_with_middleware_call
     assert response.status_code == 200
 
 
-@pytest.mark.anyio
 async def test_read_request_disconnected_client() -> None:
     """If we receive a disconnect message when the downstream ASGI
     app calls receive() the Request instance passed into the dispatch function
@@ -932,7 +927,6 @@ async def test_read_request_disconnected_client() -> None:
     await rcv.aclose()
 
 
-@pytest.mark.anyio
 async def test_read_request_disconnected_after_consuming_steam() -> None:
     async def endpoint(scope: Scope, receive: Receive, send: Send) -> None:
         msg = await receive()
@@ -1057,7 +1051,6 @@ def test_pr_1519_comment_1236166180_example() -> None:
     assert bodies == [b"Hello, World!-foo"]
 
 
-@pytest.mark.anyio
 async def test_multiple_middlewares_stacked_client_disconnected() -> None:
     """
     Tests for:
@@ -1164,7 +1157,6 @@ async def test_multiple_middlewares_stacked_client_disconnected() -> None:
     ]
 
 
-@pytest.mark.anyio
 @pytest.mark.parametrize("send_body", [True, False])
 async def test_poll_for_disconnect_repeated(send_body: bool) -> None:
     async def app_poll_disconnect(scope: Scope, receive: Receive, send: Send) -> None:
@@ -1215,7 +1207,6 @@ async def test_poll_for_disconnect_repeated(send_body: bool) -> None:
     ]
 
 
-@pytest.mark.anyio
 async def test_early_hints_events() -> None:
     events: list[Message] = []
 
@@ -1255,7 +1246,6 @@ async def test_early_hints_events() -> None:
     assert b"".join(event.get("body", b"") for event in events[3:]) == b"hello"
 
 
-@pytest.mark.anyio
 async def test_asgi_pathsend_events(tmpdir: Path) -> None:
     path = tmpdir / "example.txt"
     with path.open("w") as file:
@@ -1358,7 +1348,6 @@ def test_error_context_propagation(test_client_factory: TestClientFactory) -> No
     assert str(ctx.value.__cause__) == "Inner exception"
 
 
-@pytest.mark.anyio
 async def test_background_task_runs_after_response_sent_with_middleware() -> None:
     events: list[tuple[str, float]] = []
 

@@ -2,7 +2,6 @@ from collections.abc import Iterator
 from contextvars import ContextVar
 
 import anyio
-import pytest
 
 from starlette.applications import Starlette
 from starlette.concurrency import iterate_in_threadpool, run_until_first_complete
@@ -12,7 +11,6 @@ from starlette.routing import Route
 from tests.types import TestClientFactory
 
 
-@pytest.mark.anyio
 async def test_run_until_first_complete() -> None:
     task1_finished = anyio.Event()
     task2_finished = anyio.Event()
@@ -46,7 +44,6 @@ def test_accessing_context_from_threaded_sync_endpoint(
     assert resp.content == b"data"
 
 
-@pytest.mark.anyio
 async def test_iterate_in_threadpool() -> None:
     class CustomIterable:
         def __iter__(self) -> Iterator[int]:

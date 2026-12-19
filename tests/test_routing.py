@@ -236,6 +236,55 @@ def test_route_rejects_trailing_newline(test_client_factory: TestClientFactory) 
     assert response.status_code == 404
 
 
+def test_route_multiple_parameters_in_segment(test_client_factory: TestClientFactory) -> None:
+    def echo_params(request: Request) -> JSONResponse:
+        return JSONResponse(request.path_params)
+
+    app = Starlette(
+        routes=[
+            Route("/date/{year}-{month}-{day}", endpoint=echo_params),
+            Route("/files/{page}.{lang}.html", endpoint=echo_params),
+            Route("/dots/{name}.{ext}", endpoint=echo_params),
+            Route("/posts/{slug}-{id:int}", endpoint=echo_params),
+            Route("/mixed/{a}-{id:int}-{b}", endpoint=echo_params),
+            Route("/tree/{prefix:path}/{name}", endpoint=echo_params),
+            Route("/tree-dash/{prefix:path}-{name}", endpoint=echo_params),
+            Route("/repos/{repo:path}/blob/{file:path}", endpoint=echo_params),
+            Route("/paths/{a:path}/{b:path}/{c:path}/end", endpoint=echo_params),
+            Route("/joined/{a:path}{b:path}", endpoint=echo_params),
+            Route("/adj/{a}{b}{c}{d}/end", endpoint=echo_params),
+            Host("{sub}.{dom}.example.org", app=Router(routes=[Route("/host", endpoint=echo_params)])),
+        ]
+    )
+    client = test_client_factory(app)
+
+    assert client.get("/date/2024-Q1-05-06").json() == {"year": "2024-Q1", "month": "05", "day": "06"}
+    assert client.get("/date/-2024-05-06").json() == {"year": "-2024", "month": "05", "day": "06"}
+    assert client.get("/date/" + "-" * 1000 + "/").status_code == 404
+
+    assert client.get("/files/a.b.en.html").json() == {"page": "a.b", "lang": "en"}
+    assert client.get("/files/" + "a." * 1000 + "txt").status_code == 404
+
+    assert client.get("/dots/.gitignore.txt").json() == {"name": ".gitignore", "ext": "txt"}
+    assert client.get("/posts/my-post-42").json() == {"slug": "my-post", "id": 42}
+    assert client.get("/mixed/foo-123-hello-world").json() == {"a": "foo", "id": 123, "b": "hello-world"}
+
+    assert client.get("/tree/a/b/c").json() == {"prefix": "a/b", "name": "c"}
+    assert client.get("/tree-dash/a/b-c").json() == {"prefix": "a/b", "name": "c"}
+    assert client.get("/repos/org/repo/blob/dir/blob/file.py").json() == {
+        "repo": "org/repo/blob/dir",
+        "file": "file.py",
+    }
+    assert client.get("/paths/x/y/z/end").json() == {"a": "x", "b": "y", "c": "z"}
+    assert client.get("/paths/" + "a/" * 1000 + "wrong").status_code == 404
+
+    assert client.get("/joined/hello").json() == {"a": "hello", "b": ""}
+    assert client.get("/adj/abcdef/end").json() == {"a": "abc", "b": "d", "c": "e", "d": "f"}
+    assert client.get("/adj/" + "a" * 1000 + "/wrong").status_code == 404
+
+    assert client.get("/host", headers={"host": "a.b.c.example.org"}).json() == {"sub": "a.b", "dom": "c"}
+
+
 def test_route_converters(client: TestClient) -> None:
     # Test integer conversion
     response = client.get("/int/5")

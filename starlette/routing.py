@@ -133,22 +133,36 @@ def compile_path(
 
     idx = 0
     param_convertors = {}
+    prev_in_segment = False
+    prev_was_path = False
     for match in PARAM_REGEX.finditer(path):
         param_name, convertor_type = match.groups("str")
         convertor_type = convertor_type.lstrip(":")
         assert convertor_type in CONVERTOR_TYPES, f"Unknown path convertor '{convertor_type}'"
         convertor = CONVERTOR_TYPES[convertor_type]
 
-        path_regex += re.escape(path[idx : match.start()])
-        path_regex += f"(?P<{param_name}>{convertor.regex})"
+        literal = path[idx : match.start()]
+        if "/" in literal:
+            prev_in_segment = False
+        escaped_literal = re.escape(literal)
+        convertor_regex = convertor.regex
+        if prev_in_segment and convertor_regex == "[^/]+":
+            convertor_regex = f"(?:(?!{escaped_literal})[^/])+" if literal else "[^/]"
+        elif prev_was_path and convertor_regex == ".*":
+            convertor_regex = f"(?:(?!{escaped_literal}).)*" if literal else ""
 
-        path_format += path[idx : match.start()]
+        path_regex += escaped_literal
+        path_regex += f"(?P<{param_name}>{convertor_regex})"
+
+        path_format += literal
         path_format += "{%s}" % param_name
 
         if param_name in param_convertors:
             duplicated_params.add(param_name)
 
         param_convertors[param_name] = convertor
+        prev_in_segment = convertor.regex in ("[^/]+", ".*")
+        prev_was_path = convertor.regex == ".*"
 
         idx = match.end()
 

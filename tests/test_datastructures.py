@@ -227,6 +227,21 @@ def test_url_from_scope_with_double_slash_path_and_no_host() -> None:
     assert u.netloc == ""
 
 
+def test_url_from_scope_unix_socket_server() -> None:
+    u = URL(
+        scope={
+            "scheme": "http",
+            "server": ("/run/app.sock", None),
+            "path": "/items",
+            "query_string": b"",
+            "headers": [],
+        }
+    )
+    assert u == "/items"
+    assert u.path == "/items"
+    assert u.netloc == ""
+
+
 @pytest.mark.parametrize(
     "host",
     [

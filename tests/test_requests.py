@@ -565,7 +565,6 @@ def test_request_send_push_promise_without_setting_send(
     assert response.json() == {"json": "Send channel not available"}
 
 
-@pytest.mark.anyio
 async def test_request_send_early_hints() -> None:
     messages: list[Message] = []
 
@@ -590,7 +589,6 @@ async def test_request_send_early_hints() -> None:
     ]
 
 
-@pytest.mark.anyio
 async def test_request_send_early_hints_without_extension() -> None:
     send = AsyncMock()
     request = Request({"type": "http"}, send=send)
@@ -598,7 +596,6 @@ async def test_request_send_early_hints_without_extension() -> None:
     send.assert_not_awaited()
 
 
-@pytest.mark.anyio
 async def test_request_send_early_hints_without_send_channel() -> None:
     request = Request({"type": "http", "extensions": {"http.response.early_hint": {}}})
 
@@ -619,7 +616,6 @@ async def test_request_send_early_hints_without_send_channel() -> None:
         ],
     ],
 )
-@pytest.mark.anyio
 async def test_request_rcv(messages: list[Message]) -> None:
     messages = messages.copy()
 
@@ -633,7 +629,6 @@ async def test_request_rcv(messages: list[Message]) -> None:
     assert body == b"123"
 
 
-@pytest.mark.anyio
 async def test_request_stream_called_twice() -> None:
     messages: list[Message] = [
         {"type": "http.request", "body": b"1", "more_body": True},

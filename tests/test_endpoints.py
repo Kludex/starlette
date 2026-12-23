@@ -59,7 +59,6 @@ def test_http_endpoint_route_query_method(client: TestClient) -> None:
     assert response.text == "Hello, QUERY!"
 
 
-@pytest.mark.anyio
 async def test_http_endpoint_supports_early_hints() -> None:
     class Endpoint(HTTPEndpoint):
         async def get(self, request: Request) -> PlainTextResponse:
@@ -234,7 +233,6 @@ def test_websocket_endpoint_on_default_with_empty_text(test_client_factory: Test
         assert _text == "Message text was: ''"
 
 
-@pytest.mark.anyio
 async def test_websocket_endpoint_decode_text_rejects_message_without_text() -> None:
     # Per the ASGI spec, "one or both keys may be present" on a receive event, so a
     # compliant server may send both "text" and "bytes", with "text" set to None.
@@ -259,7 +257,6 @@ async def test_websocket_endpoint_decode_text_rejects_message_without_text() -> 
     assert sent == [{"type": "websocket.close", "code": status.WS_1003_UNSUPPORTED_DATA, "reason": ""}]
 
 
-@pytest.mark.anyio
 async def test_websocket_endpoint_decode_bytes_rejects_message_without_bytes() -> None:
     class Echo(WebSocketEndpoint):
         encoding = "bytes"

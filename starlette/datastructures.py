@@ -48,7 +48,7 @@ class URL:
             parsed_host = parse_host_header(host_header)
             if parsed_host is not None and parsed_host.is_valid_port:
                 netloc = parsed_host.authority
-            elif server is not None:
+            elif server is not None and server[1] is not None:
                 host, port = server
                 if ":" in host and not host.startswith("["):
                     host = f"[{host}]"

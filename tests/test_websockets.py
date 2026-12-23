@@ -259,7 +259,6 @@ def test_client_close(test_client_factory: TestClientFactory) -> None:
     assert close_reason == "Going Away"
 
 
-@pytest.mark.anyio
 async def test_client_disconnect_on_send() -> None:
     async def app(scope: Scope, receive: Receive, send: Send) -> None:
         websocket = WebSocket(scope, receive=receive, send=send)

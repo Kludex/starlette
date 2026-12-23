@@ -227,6 +227,21 @@ def test_url_from_scope_with_double_slash_path_and_no_host() -> None:
     assert u.netloc == ""
 
 
+def test_url_from_scope_unix_socket_server() -> None:
+    u = URL(
+        scope={
+            "scheme": "http",
+            "server": ("/run/app.sock", None),
+            "path": "/items",
+            "query_string": b"",
+            "headers": [],
+        }
+    )
+    assert u == "/items"
+    assert u.path == "/items"
+    assert u.netloc == ""
+
+
 @pytest.mark.parametrize(
     "host",
     [
@@ -465,7 +480,6 @@ def test_queryparams() -> None:
     assert QueryParams(q) == q
 
 
-@pytest.mark.anyio
 async def test_upload_file_file_input() -> None:
     """Test passing file/stream into the UploadFile constructor"""
     stream = io.BytesIO(b"data")
@@ -479,7 +493,6 @@ async def test_upload_file_file_input() -> None:
     assert await file.read() == b"data and more data!"
 
 
-@pytest.mark.anyio
 async def test_upload_file_without_size() -> None:
     """Test passing file/stream into the UploadFile constructor without size"""
     stream = io.BytesIO(b"data")
@@ -493,7 +506,6 @@ async def test_upload_file_without_size() -> None:
     assert await file.read() == b"data and more data!"
 
 
-@pytest.mark.anyio
 @pytest.mark.parametrize("max_size", [1, 1024], ids=["rolled", "unrolled"])
 async def test_uploadfile_rolling(max_size: int) -> None:
     """Test that we can r/w to a SpooledTemporaryFile
@@ -553,14 +565,12 @@ def test_formdata_equality_with_multiple_uploads() -> None:
         assert form != FormData([("files", file_b), ("files", file_a), ("name", "x")])
 
 
-@pytest.mark.anyio
 async def test_upload_file_repr() -> None:
     stream = io.BytesIO(b"data")
     file = UploadFile(filename="file", file=stream, size=4)
     assert repr(file) == "UploadFile(filename='file', size=4, headers=Headers({}))"
 
 
-@pytest.mark.anyio
 async def test_upload_file_repr_headers() -> None:
     stream = io.BytesIO(b"data")
     file = UploadFile(filename="file", file=stream, headers=Headers({"foo": "bar"}))

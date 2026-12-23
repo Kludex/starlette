@@ -159,7 +159,7 @@ class StaticFiles:
 
     def lookup_path(self, path: str) -> tuple[str, os.stat_result | None]:
         # Reject absolute paths so they cannot escape the served directory.
-        if path.startswith(("/", "\\")):
+        if path.startswith(("/", "\\")) or (os.name == "nt" and ":" in path):
             return "", None
         for directory in self.all_directories:
             joined_path = os.path.join(directory, path)

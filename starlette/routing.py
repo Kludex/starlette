@@ -133,22 +133,36 @@ def compile_path(
 
     idx = 0
     param_convertors = {}
+    prev_in_segment = False
+    prev_was_path = False
     for match in PARAM_REGEX.finditer(path):
         param_name, convertor_type = match.groups("str")
         convertor_type = convertor_type.lstrip(":")
         assert convertor_type in CONVERTOR_TYPES, f"Unknown path convertor '{convertor_type}'"
         convertor = CONVERTOR_TYPES[convertor_type]
 
-        path_regex += re.escape(path[idx : match.start()])
-        path_regex += f"(?P<{param_name}>{convertor.regex})"
+        literal = path[idx : match.start()]
+        if "/" in literal:
+            prev_in_segment = False
+        escaped_literal = re.escape(literal)
+        convertor_regex = convertor.regex
+        if prev_in_segment and convertor_regex == "[^/]+":
+            convertor_regex = f"(?:(?!{escaped_literal})[^/])+" if literal else "[^/]"
+        elif prev_was_path and convertor_regex == ".*":
+            convertor_regex = f"(?:(?!{escaped_literal}).)*" if literal else ""
 
-        path_format += path[idx : match.start()]
+        path_regex += escaped_literal
+        path_regex += f"(?P<{param_name}>{convertor_regex})"
+
+        path_format += literal
         path_format += "{%s}" % param_name
 
         if param_name in param_convertors:
             duplicated_params.add(param_name)
 
         param_convertors[param_name] = convertor
+        prev_in_segment = convertor.regex in ("[^/]+", ".*")
+        prev_was_path = convertor.regex == ".*"
 
         idx = match.end()
 
@@ -162,9 +176,9 @@ def compile_path(
         hostname = path[idx:]
         if not hostname.endswith("]"):
             hostname = hostname.rsplit(":", 1)[0]
-        path_regex += re.escape(hostname) + "$"
+        path_regex += re.escape(hostname) + r"\Z"
     else:
-        path_regex += re.escape(path[idx:]) + "$"
+        path_regex += re.escape(path[idx:]) + r"\Z"
 
     path_format += path[idx:]
 
@@ -279,7 +293,7 @@ class Route(BaseRoute):
 
     async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
         if self.methods and scope["method"] not in self.methods:
-            headers = {"Allow": ", ".join(self.methods)}
+            headers = {"Allow": ", ".join(sorted(self.methods))}
             if "app" in scope:
                 raise HTTPException(status_code=405, headers=headers)
             else:
@@ -488,7 +502,7 @@ class Host(BaseRoute):
         if scope["type"] in ("http", "websocket"):  # pragma:no branch
             headers = Headers(scope=scope)
             parsed_host = parse_host_header(headers.get("host"))
-            if parsed_host is None:
+            if parsed_host is None or not parsed_host.is_valid_port:
                 return Match.NONE, {}
             host = parsed_host.host.lower()
 

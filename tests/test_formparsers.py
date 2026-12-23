@@ -591,7 +591,6 @@ def test_urlencoded_max_part_size_is_customizable(
         assert res.text == "Field exceeded maximum size of 10KB."
 
 
-@pytest.mark.anyio
 async def test_urlencoded_limits_stop_parsing_within_a_single_chunk() -> None:
     async def single_chunk(body: bytes) -> AsyncGenerator[bytes, None]:
         yield body
@@ -620,6 +619,7 @@ async def test_urlencoded_limits_stop_parsing_within_a_single_chunk() -> None:
     [
         ("utf-8", b"\xc4\x99\xc5\xbc\xc4\x87", "ężć"),
         ("utf-8", b"\xe9", "é"),
+        ("latin-1", b"\xc4\x99\xc5\xbc\xc4\x87", "ężć"),
         ("invalid-charset", b"\xe9", "é"),
     ],
 )
@@ -637,13 +637,9 @@ def test_multipart_request_decodes_charset(
     assert response.json() == {"value": expected}
 
 
-def test_multipart_request_resolves_charset_once(test_client_factory: TestClientFactory) -> None:
+def test_multipart_request_ignores_charset(test_client_factory: TestClientFactory) -> None:
     charset = "starlette-test-invalid-charset"
-    codec_searches: list[str] = []
-
-    def search_codec(encoding: str) -> codecs.CodecInfo | None:
-        codec_searches.append(encoding)
-        return None
+    search_codec = mock.Mock(return_value=None)
 
     content = (
         b'--boundary\r\nContent-Disposition: form-data; name="one"\r\n\r\none\r\n'
@@ -663,7 +659,7 @@ def test_multipart_request_resolves_charset_once(test_client_factory: TestClient
 
     assert response.status_code == 200
     assert response.json() == {"one": "one", "two": "two"}
-    assert len(codec_searches) == 1
+    search_codec.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -716,6 +712,35 @@ def test_multipart_boundary_exceeds_limit(
         )
         assert response.status_code == 400
         assert response.text == "Invalid multipart data."
+
+
+@pytest.mark.parametrize(
+    "app,expectation",
+    [
+        (app, pytest.raises(MultiPartException)),
+        (Starlette(routes=[Mount("/", app=app)]), does_not_raise()),
+    ],
+)
+def test_duplicate_content_disposition_header(
+    app: ASGIApp,
+    expectation: AbstractContextManager[Exception],
+    test_client_factory: TestClientFactory,
+) -> None:
+    client = test_client_factory(app)
+    body = (
+        b"--boundary\r\n"
+        b'Content-Disposition: form-data; name="a"; filename="a.txt"\r\n'
+        b'Content-Disposition: form-data; name="b"; filename="b.txt"\r\n'
+        b"\r\nhello\r\n--boundary--\r\n"
+    )
+    with expectation:
+        response = client.post(
+            "/",
+            content=body,
+            headers={"Content-Type": "multipart/form-data; boundary=boundary"},
+        )
+        assert response.status_code == 400
+        assert response.text == 'Duplicate "Content-Disposition" header.'
 
 
 @pytest.mark.parametrize(
@@ -1045,7 +1070,6 @@ def test_max_part_size_exceeds_custom_limit(
         assert response.text == "Part exceeded maximum size of 10KB."
 
 
-@pytest.mark.anyio
 async def test_multipart_closes_tempfile_on_stream_error() -> None:
     async def stream() -> AsyncGenerator[bytes, None]:
         yield (
@@ -1113,7 +1137,6 @@ def test_form_message_is_deprecated() -> None:
         FormMessage(1)
 
 
-@pytest.mark.anyio
 async def test_urlencoded_stream_without_empty_final_chunk() -> None:
     async def stream() -> AsyncGenerator[bytes, None]:
         yield b"first=one&second=two"

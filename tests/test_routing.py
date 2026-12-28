@@ -321,11 +321,18 @@ def test_router_preserves_custom_route_matching(test_client_factory: TestClientF
                 return Match.FULL, {}
             return super().matches(scope)
 
-    router = Router(routes=[CustomRoute("/declared", endpoint=PlainTextResponse("custom"))])
+    endpoint = PlainTextResponse("custom")
+    router = Router(routes=[CustomRoute("/declared", endpoint=endpoint)])
     client = test_client_factory(router)
 
     assert client.get("/alias").text == "custom"
     assert client.get("/declared").text == "custom"
+
+    router.routes[0] = Route("/declared", endpoint=endpoint)
+    assert client.get("/alias").status_code == 404
+
+    router.routes[0] = CustomRoute("/declared", endpoint=endpoint)
+    assert client.get("/alias").text == "custom"
 
 
 def test_router_duplicate_path(client: TestClient) -> None:

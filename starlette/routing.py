@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable, Collection, Generator, Mapping,
 from contextlib import AbstractAsyncContextManager, AbstractContextManager, asynccontextmanager
 from dataclasses import dataclass
 from enum import Enum
+from operator import is_
 from re import Pattern
 from typing import Any, Generic, TypeVar
 
@@ -80,10 +81,10 @@ class RouteIndex(Generic[_RouteT]):
         self._rebuild()
 
     def candidates(self, path: str) -> list[_RouteT]:
-        if self._candidates != self._source:
+        # Compare by identity because a replaced route can compare equal to the original.
+        if len(self._candidates) != len(self._source) or not all(map(is_, self._candidates, self._source)):
             self._rebuild()
-        # Read from the source because a replaced route can compare equal to the original.
-        return [self._source[index] for index in self._trie.match(path)]
+        return [self._candidates[index] for index in self._trie.match(path)]
 
     def _rebuild(self) -> None:
         candidates = list(self._source)

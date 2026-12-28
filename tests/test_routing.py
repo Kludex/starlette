@@ -309,6 +309,10 @@ def test_router_rebuilds_route_index_after_routes_change(test_client_factory: Te
     router.routes.reverse()
     assert client.get("/second").status_code == 200
 
+    router.routes = [Route("/rebound", endpoint=homepage)]
+    assert client.get("/rebound").status_code == 200
+    assert client.get("/second").status_code == 404
+
 
 def test_router_preserves_custom_route_matching(test_client_factory: TestClientFactory) -> None:
     class CustomRoute(Route):
@@ -317,11 +321,27 @@ def test_router_preserves_custom_route_matching(test_client_factory: TestClientF
                 return Match.FULL, {}
             return super().matches(scope)
 
-    router = Router(routes=[CustomRoute("/declared", endpoint=PlainTextResponse("custom"))])
+    endpoint = PlainTextResponse("custom")
+    router = Router(routes=[CustomRoute("/declared", endpoint=endpoint)])
     client = test_client_factory(router)
 
     assert client.get("/alias").text == "custom"
     assert client.get("/declared").text == "custom"
+
+    router.routes[0] = Route("/declared", endpoint=endpoint)
+    assert client.get("/alias").status_code == 404
+
+    router.routes[0] = CustomRoute("/declared", endpoint=endpoint)
+    assert client.get("/alias").text == "custom"
+
+
+def test_router_preserves_matches_overridden_on_instance(
+    test_client_factory: TestClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    route = Route("/declared", endpoint=PlainTextResponse("custom"))
+    monkeypatch.setattr(route, "matches", lambda scope: (Match.FULL, {}))
+
+    assert test_client_factory(Router(routes=[route])).get("/alias").text == "custom"
 
 
 def test_router_duplicate_path(client: TestClient) -> None:
@@ -689,6 +709,11 @@ def test_standalone_ws_route_does_not_match(
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/invalid"):
             pass  # pragma: no cover
+
+
+def test_websocket_route_does_not_match_http_request(test_client_factory: TestClientFactory) -> None:
+    client = test_client_factory(Router(routes=[WebSocketRoute("/", ws_helloworld)]))
+    assert client.get("/").status_code == 404
 
 
 def test_lifespan_state_unsupported(test_client_factory: TestClientFactory) -> None:

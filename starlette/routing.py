@@ -11,10 +11,12 @@ from collections.abc import Awaitable, Callable, Collection, Generator, Mapping,
 from contextlib import AbstractAsyncContextManager, AbstractContextManager, asynccontextmanager
 from dataclasses import dataclass
 from enum import Enum
+from operator import is_
 from re import Pattern
 from typing import Any, Generic, TypeVar
 
 from starlette._exception_handler import wrap_app_handling_exceptions
+from starlette._trie import RouteTrie
 from starlette._utils import get_route_path, is_async_callable, parse_host_header
 from starlette.concurrency import run_in_threadpool
 from starlette.convertors import CONVERTOR_TYPES, Convertor
@@ -54,6 +56,8 @@ class RoutePattern:
 
     @classmethod
     def from_route(cls, route: BaseRoute) -> RoutePattern | None:
+        if "matches" in vars(route):
+            return None
         if isinstance(route, Route) and type(route).matches is Route.matches:
             return cls(route.path, route.param_convertors)
         if isinstance(route, WebSocketRoute) and type(route).matches is WebSocketRoute.matches:
@@ -76,18 +80,25 @@ class RouteIndex(Generic[_RouteT]):
     ) -> None:
         self._source = candidates
         self._get_pattern = get_pattern
-        self._candidates: list[_RouteT] = []
-        self._patterns: list[RoutePattern | None] = []
         self._rebuild()
 
     def candidates(self, path: str) -> list[_RouteT]:
-        if self._candidates != self._source:
+        # Compare by identity because a replaced route can compare equal to the original.
+        if len(self._candidates) != len(self._source) or not all(map(is_, self._candidates, self._source)):
             self._rebuild()
-        return self._candidates.copy()
+        return [self._candidates[index] for index in self._trie.match(path)]
 
     def _rebuild(self) -> None:
-        self._candidates = list(self._source)
-        self._patterns = [self._get_pattern(candidate) for candidate in self._source]
+        candidates = list(self._source)
+        trie = RouteTrie()
+        for index, candidate in enumerate(candidates):
+            pattern = self._get_pattern(candidate)
+            if pattern is None:
+                trie.add_fallback(index)
+            else:
+                trie.add(index, pattern.path, pattern.param_convertors)
+        self._trie = trie
+        self._candidates = candidates
 
 
 def request_response(
@@ -731,6 +742,9 @@ class Router:
         if scope["type"] == "lifespan":
             await self.lifespan(scope, receive, send)
             return
+
+        if self._route_index._source is not self.routes:
+            self._route_index = RouteIndex(self.routes, RoutePattern.from_route)
 
         partial = None
 

@@ -56,6 +56,8 @@ class RoutePattern:
 
     @classmethod
     def from_route(cls, route: BaseRoute) -> RoutePattern | None:
+        if "matches" in vars(route):
+            return None
         if isinstance(route, Route) and type(route).matches is Route.matches:
             return cls(route.path, route.param_convertors)
         if isinstance(route, WebSocketRoute) and type(route).matches is WebSocketRoute.matches:

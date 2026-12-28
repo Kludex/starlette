@@ -335,6 +335,15 @@ def test_router_preserves_custom_route_matching(test_client_factory: TestClientF
     assert client.get("/alias").text == "custom"
 
 
+def test_router_preserves_matches_overridden_on_instance(
+    test_client_factory: TestClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    route = Route("/declared", endpoint=PlainTextResponse("custom"))
+    monkeypatch.setattr(route, "matches", lambda scope: (Match.FULL, {}))
+
+    assert test_client_factory(Router(routes=[route])).get("/alias").text == "custom"
+
+
 def test_router_duplicate_path(client: TestClient) -> None:
     response = client.post("/func")
     assert response.status_code == 200

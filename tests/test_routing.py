@@ -309,6 +309,10 @@ def test_router_rebuilds_route_index_after_routes_change(test_client_factory: Te
     router.routes.reverse()
     assert client.get("/second").status_code == 200
 
+    router.routes = [Route("/rebound", endpoint=homepage)]
+    assert client.get("/rebound").status_code == 200
+    assert client.get("/second").status_code == 404
+
 
 def test_router_preserves_custom_route_matching(test_client_factory: TestClientFactory) -> None:
     class CustomRoute(Route):
@@ -689,6 +693,11 @@ def test_standalone_ws_route_does_not_match(
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/invalid"):
             pass  # pragma: no cover
+
+
+def test_websocket_route_does_not_match_http_request(test_client_factory: TestClientFactory) -> None:
+    client = test_client_factory(Router(routes=[WebSocketRoute("/", ws_helloworld)]))
+    assert client.get("/").status_code == 404
 
 
 def test_lifespan_state_unsupported(test_client_factory: TestClientFactory) -> None:

@@ -304,9 +304,14 @@ Return `None` from the pattern callback when a route may match paths outside its
 declared pattern. The index always returns that route as a candidate.
 
 `Router` uses `RoutePattern.from_route()` to keep routes with custom `matches()`
-implementations as candidates for every path. The initial `RouteIndex`
-implementation returns every route in registration order. This keeps dispatch
-behavior unchanged and the API independent from a specific indexing algorithm.
+implementations as candidates for every path.
+
+The index compares paths one segment at a time, and returns candidates in
+registration order. It narrows by static segments, and by parameters that fill a
+whole segment with a built-in `str`, `int`, `float`, or `uuid` convertor. From the
+first segment that has any other form, such as `{rest:path}` or `v{version:int}`,
+the route is a candidate for every path under the segments before it.
+
 The index rebuilds automatically when the candidate sequence changes.
 
 ## Working with Router instances

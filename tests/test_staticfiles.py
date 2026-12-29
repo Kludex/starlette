@@ -16,6 +16,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Mount
 from starlette.staticfiles import StaticFiles
+from starlette.types import Receive, Scope, Send
 from starlette.websockets import WebSocketDisconnect
 from tests.types import TestClientFactory
 
@@ -694,3 +695,23 @@ def test_staticfiles_relative_directory_symlinks(test_client_factory: TestClient
     response = client.get("/example.txt")
     assert response.status_code == 200
     assert response.text == "123\n"
+
+
+def test_staticfiles_file_response_non_200_is_never_not_modified(
+    tmp_path: Path, test_client_factory: TestClientFactory
+) -> None:
+    path = tmp_path / "404.html"
+    path.write_text("not found")
+    stat_result = os.stat(path)
+    static_files = StaticFiles(directory=tmp_path)
+
+    async def app(scope: Scope, receive: Receive, send: Send) -> None:
+        response = static_files.file_response(path, stat_result, scope, status_code=404)
+        await response(scope, receive, send)
+
+    client = test_client_factory(app)
+    etag = client.get("/").headers["etag"]
+    response = client.get("/", headers={"if-none-match": etag})
+
+    assert response.status_code == 404
+    assert response.text == "not found"

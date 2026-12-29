@@ -188,7 +188,7 @@ class StaticFiles:
         request_headers = Headers(scope=scope)
 
         response = FileResponse(full_path, status_code=status_code, stat_result=stat_result)
-        if self.is_not_modified(response.headers, request_headers):
+        if status_code == 200 and self.is_not_modified(response.headers, request_headers):
             return NotModifiedResponse(response.headers)
         return response
 

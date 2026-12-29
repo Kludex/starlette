@@ -9,7 +9,7 @@ import sys
 from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime
-from email.utils import format_datetime, formatdate
+from email.utils import format_datetime, formatdate, parsedate
 from functools import partial
 from mimetypes import guess_type
 from secrets import token_hex
@@ -318,6 +318,29 @@ def _open_regular_file(path: str | os.PathLike[str]) -> tuple[int, os.stat_resul
         os.close(fd)
         raise
     return fd, stat_result
+
+
+def _check_not_modified(response_headers: Headers, request_headers: Headers) -> bool:
+    """
+    Given the request and response headers, return `True` if an HTTP
+    "Not Modified" response could be returned instead.
+    """
+    if if_none_match := request_headers.get("if-none-match"):
+        if if_none_match.strip() == "*":
+            return True
+        # The "etag" header is added by FileResponse, so it's always present.
+        etag = response_headers["etag"]
+        return etag in [tag.strip().removeprefix("W/") for tag in if_none_match.split(",")]
+
+    try:
+        if_modified_since = parsedate(request_headers["if-modified-since"])
+        last_modified = parsedate(response_headers["last-modified"])
+        if if_modified_since is not None and last_modified is not None and if_modified_since >= last_modified:
+            return True
+    except KeyError:
+        pass
+
+    return False
 
 
 class FileResponse(Response):

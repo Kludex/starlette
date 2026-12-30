@@ -9,13 +9,15 @@ import anyio
 import pytest
 
 from starlette.applications import Starlette
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Mount
-from starlette.staticfiles import StaticFiles
+from starlette.staticfiles import NotModifiedResponse, StaticFiles
+from starlette.types import Receive, Scope, Send
 from starlette.websockets import WebSocketDisconnect
 from tests.types import TestClientFactory
 
@@ -694,3 +696,70 @@ def test_staticfiles_relative_directory_symlinks(test_client_factory: TestClient
     response = client.get("/example.txt")
     assert response.status_code == 200
     assert response.text == "123\n"
+
+
+def test_staticfiles_file_response_non_200_is_never_not_modified(
+    tmp_path: Path, test_client_factory: TestClientFactory
+) -> None:
+    path = tmp_path / "404.html"
+    path.write_text("not found")
+    stat_result = os.stat(path)
+    static_files = StaticFiles(directory=tmp_path)
+
+    async def app(scope: Scope, receive: Receive, send: Send) -> None:
+        response = static_files.file_response(path, stat_result, scope, status_code=404)
+        await response(scope, receive, send)
+
+    client = test_client_factory(app)
+    etag = client.get("/").headers["etag"]
+    response = client.get("/", headers={"if-none-match": etag})
+
+    assert response.status_code == 404
+    assert response.text == "not found"
+
+
+def test_staticfiles_is_not_modified_override(tmp_path: Path, test_client_factory: TestClientFactory) -> None:
+    (tmp_path / "file.js").write_text("content")
+
+    class NoCacheStaticFiles(StaticFiles):
+        def is_not_modified(self, response_headers: Headers, request_headers: Headers) -> bool:
+            assert isinstance(response_headers, MutableHeaders)
+            response_headers["cache-control"] = "no-cache"
+            return False
+
+    client = test_client_factory(NoCacheStaticFiles(directory=tmp_path))
+    response = client.get("/file.js", headers={"if-none-match": "*"})
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-cache"
+
+
+def test_staticfiles_headers_added_after_file_response_are_sent_with_304(
+    tmp_path: Path, test_client_factory: TestClientFactory
+) -> None:
+    (tmp_path / "file.txt").write_text("content")
+
+    class CookieStaticFiles(StaticFiles):
+        def file_response(
+            self, full_path: str | os.PathLike[str], stat_result: os.stat_result, scope: Scope, status_code: int = 200
+        ) -> Response:
+            response = super().file_response(full_path, stat_result, scope, status_code)
+            response.set_cookie("session", "renewed")
+            return response
+
+    client = test_client_factory(CookieStaticFiles(directory=tmp_path))
+    response = client.get("/file.txt", headers={"if-none-match": "*"})
+
+    assert response.status_code == 304
+    assert "session=renewed" in response.headers["set-cookie"]
+
+
+def test_staticfiles_file_response_returns_not_modified_response(tmp_path: Path) -> None:
+    path = tmp_path / "file.txt"
+    path.write_text("content")
+    scope = {"type": "http", "method": "GET", "headers": [(b"if-none-match", b"*")]}
+
+    response = StaticFiles(directory=tmp_path).file_response(path, os.stat(path), scope)
+
+    assert isinstance(response, NotModifiedResponse)
+    assert response.status_code == 304

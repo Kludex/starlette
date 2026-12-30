@@ -4,7 +4,6 @@ import errno
 import importlib.util
 import os
 import stat
-from email.utils import parsedate
 from typing import Union
 
 import anyio
@@ -13,7 +12,7 @@ import anyio.to_thread
 from starlette._utils import get_route_path
 from starlette.datastructures import URL, Headers
 from starlette.exceptions import HTTPException
-from starlette.responses import FileResponse, RedirectResponse, Response
+from starlette.responses import FileResponse, RedirectResponse, Response, _check_not_modified
 from starlette.types import Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
@@ -185,10 +184,10 @@ class StaticFiles:
         scope: Scope,
         status_code: int = 200,
     ) -> Response:
-        request_headers = Headers(scope=scope)
-
-        response = FileResponse(full_path, status_code=status_code, stat_result=stat_result)
-        if self.is_not_modified(response.headers, request_headers):
+        response = FileResponse(
+            full_path, status_code=status_code, stat_result=stat_result, check_not_modified=self.is_not_modified
+        )
+        if response.is_not_modified(scope):
             return NotModifiedResponse(response.headers)
         return response
 
@@ -213,19 +212,4 @@ class StaticFiles:
         Given the request and response headers, return `True` if an HTTP
         "Not Modified" response could be returned instead.
         """
-        if if_none_match := request_headers.get("if-none-match"):
-            if if_none_match.strip() == "*":
-                return True
-            # The "etag" header is added by FileResponse, so it's always present.
-            etag = response_headers["etag"]
-            return etag in [tag.strip().removeprefix("W/") for tag in if_none_match.split(",")]
-
-        try:
-            if_modified_since = parsedate(request_headers["if-modified-since"])
-            last_modified = parsedate(response_headers["last-modified"])
-            if if_modified_since is not None and last_modified is not None and if_modified_since >= last_modified:
-                return True
-        except KeyError:
-            pass
-
-        return False
+        return _check_not_modified(response_headers, request_headers)

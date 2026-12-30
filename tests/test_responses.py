@@ -1347,3 +1347,166 @@ async def test_file_response_multi_range_unexpected_eof(tmp_path: Path) -> None:
             ),
         ):
             await client.get("/", headers={"Range": "bytes=0-2,5-7"})
+
+
+@pytest.fixture
+def cached_file(tmp_path: Path) -> Path:
+    path = tmp_path / "file.txt"
+    path.write_text("content")
+    return path
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+@pytest.mark.parametrize("validator", [("if-none-match", "etag"), ("if-modified-since", "last-modified")])
+def test_file_response_not_modified(
+    cached_file: Path, test_client_factory: TestClientFactory, method: str, validator: tuple[str, str]
+) -> None:
+    client = test_client_factory(
+        FileResponse(cached_file, check_not_modified=True, headers={"x-custom": "kept"}, filename="file.txt")
+    )
+    request_header, response_header = validator
+    value = client.get("/").headers[response_header]
+
+    response = client.request(method, "/", headers={request_header: value})
+
+    assert response.status_code == 304
+    assert response.content == b""
+    assert response.headers["x-custom"] == "kept"
+    assert "etag" in response.headers
+    for name in ("content-type", "content-length", "content-disposition", "accept-ranges", "last-modified"):
+        assert name not in response.headers
+
+
+def test_file_response_if_none_match_takes_precedence(
+    cached_file: Path, test_client_factory: TestClientFactory
+) -> None:
+    client = test_client_factory(FileResponse(cached_file, check_not_modified=True))
+    last_modified = client.get("/").headers["last-modified"]
+
+    response = client.get("/", headers={"if-none-match": '"other"', "if-modified-since": last_modified})
+
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("method, status_code", [("POST", 200), ("GET", 404)])
+def test_file_response_ignores_preconditions(
+    cached_file: Path, test_client_factory: TestClientFactory, method: str, status_code: int
+) -> None:
+    client = test_client_factory(FileResponse(cached_file, check_not_modified=True, status_code=status_code))
+
+    response = client.request(method, "/", headers={"if-none-match": "*"})
+
+    assert response.status_code == status_code
+    assert response.text == "content"
+
+
+def test_file_response_is_not_conditional_by_default(cached_file: Path, test_client_factory: TestClientFactory) -> None:
+    client = test_client_factory(FileResponse(cached_file))
+
+    response = client.get("/", headers={"if-none-match": "*"})
+
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("check_not_modified, status_code", [(True, 304), (False, 200)])
+def test_file_response_check_not_modified_flag(
+    cached_file: Path, test_client_factory: TestClientFactory, check_not_modified: bool, status_code: int
+) -> None:
+    client = test_client_factory(FileResponse(cached_file, check_not_modified=check_not_modified))
+
+    response = client.get("/", headers={"if-none-match": "*"})
+
+    assert response.status_code == status_code
+
+
+def test_file_response_custom_is_not_modified(cached_file: Path, test_client_factory: TestClientFactory) -> None:
+    def always(response_headers: Headers, request_headers: Headers) -> bool:
+        return True
+
+    client = test_client_factory(FileResponse(cached_file, check_not_modified=always))
+
+    assert client.get("/").status_code == 304
+
+
+def test_file_response_not_modified_does_not_open_the_file(
+    cached_file: Path, test_client_factory: TestClientFactory
+) -> None:
+    response = FileResponse(cached_file, check_not_modified=True, stat_result=os.stat(cached_file))
+    cached_file.unlink()
+    client = test_client_factory(response)
+
+    assert client.get("/", headers={"if-none-match": "*"}).status_code == 304
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("with_stat_result", [True, False])
+async def test_file_response_not_modified_with_pathsend(cached_file: Path, with_stat_result: bool) -> None:
+    messages: list[Message] = []
+
+    async def receive() -> Message:
+        raise NotImplementedError  # pragma: no cover
+
+    async def send(message: Message) -> None:
+        messages.append(message)
+
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "headers": [(b"if-none-match", b"*")],
+        "extensions": {"http.response.pathsend": {}},
+    }
+    stat_result = os.stat(cached_file) if with_stat_result else None
+
+    await FileResponse(cached_file, check_not_modified=True, stat_result=stat_result)(scope, receive, send)
+
+    assert [message["type"] for message in messages] == ["http.response.start", "http.response.body"]
+    assert messages[0]["status"] == 304
+
+
+def test_file_response_not_modified_runs_background_task(
+    cached_file: Path, test_client_factory: TestClientFactory
+) -> None:
+    calls: list[str] = []
+    background = BackgroundTask(calls.append, "done")
+    client = test_client_factory(FileResponse(cached_file, check_not_modified=True, background=background))
+
+    assert client.get("/", headers={"if-none-match": "*"}).status_code == 304
+    assert calls == ["done"]
+
+
+def test_file_response_is_not_modified_method(cached_file: Path) -> None:
+    scope = {"type": "http", "method": "GET", "headers": [(b"if-none-match", b"*")]}
+    stat_result = os.stat(cached_file)
+
+    assert FileResponse(cached_file, check_not_modified=True, stat_result=stat_result).is_not_modified(scope)
+    assert not FileResponse(
+        cached_file, check_not_modified=True, stat_result=stat_result, status_code=404
+    ).is_not_modified(scope)
+    assert not FileResponse(cached_file, stat_result=stat_result, check_not_modified=False).is_not_modified(scope)
+    assert not FileResponse(cached_file, check_not_modified=True, stat_result=stat_result).is_not_modified(
+        {**scope, "method": "POST"}
+    )
+    assert not FileResponse(cached_file, check_not_modified=True, stat_result=stat_result).is_not_modified(
+        {**scope, "type": "websocket"}
+    )
+
+
+@pytest.mark.parametrize(
+    "request_headers, expected",
+    [
+        ({"if-modified-since": "Thu, 01 Jan 2026 00:00:00 GMT"}, True),
+        ({"if-none-match": "*"}, True),
+        # Nothing matches a missing `etag`, and `If-None-Match` still takes precedence over the date.
+        ({"if-none-match": '"abc"'}, False),
+        ({"if-none-match": '"abc"', "if-modified-since": "Thu, 01 Jan 2026 00:00:00 GMT"}, False),
+    ],
+)
+def test_file_response_is_not_modified_without_etag(
+    cached_file: Path, request_headers: dict[str, str], expected: bool
+) -> None:
+    response = FileResponse(
+        cached_file, check_not_modified=True, headers={"last-modified": "Thu, 01 Jan 2026 00:00:00 GMT"}
+    )
+    headers = [(name.encode(), value.encode()) for name, value in request_headers.items()]
+
+    assert response.is_not_modified({"type": "http", "method": "GET", "headers": headers}) is expected

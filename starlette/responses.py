@@ -13,7 +13,7 @@ from email.utils import format_datetime, formatdate, parsedate
 from functools import partial
 from mimetypes import guess_type
 from secrets import token_hex
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 from urllib.parse import quote
 
 import anyio
@@ -320,6 +320,25 @@ def _open_regular_file(path: str | os.PathLike[str]) -> tuple[int, os.stat_resul
     return fd, stat_result
 
 
+class IsNotModified(Protocol):
+    def __call__(self, response_headers: Headers, request_headers: Headers, /) -> bool: ...
+
+
+# Headers describing the file itself, which a "Not Modified" response doesn't send.
+_NOT_MODIFIED_EXCLUDED_HEADERS = frozenset(
+    {
+        b"accept-ranges",
+        b"content-disposition",
+        b"content-encoding",
+        b"content-language",
+        b"content-length",
+        b"content-range",
+        b"content-type",
+        b"last-modified",
+    }
+)
+
+
 def _check_not_modified(response_headers: Headers, request_headers: Headers) -> bool:
     """
     Given the request and response headers, return `True` if an HTTP
@@ -328,8 +347,8 @@ def _check_not_modified(response_headers: Headers, request_headers: Headers) -> 
     if if_none_match := request_headers.get("if-none-match"):
         if if_none_match.strip() == "*":
             return True
-        # The "etag" header is added by FileResponse, so it's always present.
-        etag = response_headers["etag"]
+        # No tag matches a response without an `etag`.
+        etag = response_headers.get("etag")
         return etag in [tag.strip().removeprefix("W/") for tag in if_none_match.split(",")]
 
     try:
@@ -357,8 +376,11 @@ class FileResponse(Response):
         filename: str | None = None,
         stat_result: os.stat_result | None = None,
         content_disposition_type: str = "attachment",
+        *,
+        check_not_modified: IsNotModified | bool = False,
     ) -> None:
         self.path = path
+        self._check_not_modified = check_not_modified
         self.status_code = status_code
         self.filename = filename
         if media_type is None:
@@ -388,6 +410,25 @@ class FileResponse(Response):
         self.headers.setdefault("last-modified", last_modified)
         self.headers.setdefault("etag", etag)
 
+    def is_not_modified(self, scope: Scope) -> bool:
+        """
+        Return `True` if this response is sent as "304 Not Modified" for the given request.
+
+        The answer is only reliable with `stat_result`: without it, the file headers
+        are only set when the response is sent.
+        """
+        check = self._check_not_modified
+        if (
+            check is False
+            or scope["type"] != "http"
+            or scope["method"].upper() not in ("GET", "HEAD")
+            or self.status_code != 200
+        ):
+            return False
+        if check is True:
+            check = _check_not_modified
+        return check(self.headers, Headers(scope=scope))
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         scope_type = scope["type"]
         send_header_only = scope_type == "http" and scope["method"].upper() == "HEAD"
@@ -399,15 +440,12 @@ class FileResponse(Response):
         http_range = headers.get("range")
         http_if_range = headers.get("if-range")
         file: anyio.AsyncFile[bytes] | None = None
-        opened_stat: os.stat_result | None = None
+        needs_file = not send_header_only and not (send_pathsend and http_range is None)
 
         async with AsyncExitStack() as stack:
-            if not send_header_only and not (send_pathsend and http_range is None):
-                file, opened_stat = await stack.enter_async_context(self._open_file())
-
             if self.stat_result is None:
-                if opened_stat is not None:
-                    stat_result = opened_stat
+                if needs_file:
+                    file, stat_result = await stack.enter_async_context(self._open_file())
                 else:
                     try:
                         stat_result = await anyio.to_thread.run_sync(os.stat, self.path)
@@ -419,7 +457,14 @@ class FileResponse(Response):
             else:
                 stat_result = self.stat_result
 
-            if (
+            not_modified = self.is_not_modified(scope)
+            # Still unopened only with a given `stat_result`: "Not Modified" doesn't need the file.
+            if needs_file and file is None and not not_modified:
+                file, _ = await stack.enter_async_context(self._open_file())
+
+            if not_modified:
+                send_file = partial(self._handle_not_modified, send)
+            elif (
                 self.status_code != 200
                 or http_range is None
                 or (scope_type == "http" and scope["method"].upper() not in ("GET", "HEAD"))
@@ -477,6 +522,11 @@ class FileResponse(Response):
             # Closing must finish even when the transfer is cancelled.
             with anyio.CancelScope(shield=True):
                 await file.aclose()
+
+    async def _handle_not_modified(self, send: Send) -> None:
+        headers = [(k, v) for k, v in self.raw_headers if k.lower() not in _NOT_MODIFIED_EXCLUDED_HEADERS]
+        await send({"type": "http.response.start", "status": 304, "headers": headers})
+        await send({"type": "http.response.body", "body": b"", "more_body": False})
 
     async def _handle_simple(
         self,

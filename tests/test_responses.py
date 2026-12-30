@@ -1510,3 +1510,32 @@ def test_file_response_is_not_modified_without_etag(
     headers = [(name.encode(), value.encode()) for name, value in request_headers.items()]
 
     assert response.is_not_modified({"type": "http", "method": "GET", "headers": headers}) is expected
+
+
+@pytest.mark.parametrize("etag", ['"abc"', 'W/"abc"'])
+@pytest.mark.parametrize("if_none_match", ['"abc"', 'W/"abc"'])
+@pytest.mark.parametrize("range_headers", [{}, {"range": "bytes=0-1"}])
+def test_file_response_if_none_match_uses_weak_comparison(
+    cached_file: Path,
+    test_client_factory: TestClientFactory,
+    etag: str,
+    if_none_match: str,
+    range_headers: dict[str, str],
+) -> None:
+    client = test_client_factory(FileResponse(cached_file, check_not_modified=True, headers={"etag": etag}))
+
+    response = client.get("/", headers={"if-none-match": if_none_match, **range_headers})
+
+    assert response.status_code == 304
+
+
+@pytest.mark.parametrize("etag, if_range", [('"abc"', 'W/"abc"'), ('W/"abc"', 'W/"abc"')])
+def test_file_response_if_range_uses_strong_comparison(
+    cached_file: Path, test_client_factory: TestClientFactory, etag: str, if_range: str
+) -> None:
+    client = test_client_factory(FileResponse(cached_file, check_not_modified=True, headers={"etag": etag}))
+
+    response = client.get("/", headers={"range": "bytes=0-1", "if-range": if_range})
+
+    assert response.status_code == 200
+    assert response.text == "content"

@@ -347,8 +347,11 @@ def _check_not_modified(response_headers: Headers, request_headers: Headers) -> 
     if if_none_match := request_headers.get("if-none-match"):
         if if_none_match.strip() == "*":
             return True
-        # No tag matches a response without an `etag`.
+        # No tag matches a response without an `etag`. Weak comparison: the "W/" prefix is ignored on both sides.
         etag = response_headers.get("etag")
+        if etag is None:
+            return False
+        etag = etag.removeprefix("W/")
         return etag in [tag.strip().removeprefix("W/") for tag in if_none_match.split(",")]
 
     try:

@@ -209,6 +209,24 @@ range unit is supported.
 If the request includes a `Range` header, and the file exists, the response will be a `206 Partial Content` response
 with the requested range of bytes. If the range is invalid, the response will be a `416 Range Not Satisfiable` response.
 
+#### Conditional requests
+
+With the keyword-only `check_not_modified` argument, a `GET` or `HEAD` request whose `If-None-Match`
+or `If-Modified-Since` header shows that the client already has the file is answered with
+`304 Not Modified`, without a body. This only applies to responses with status code 200.
+
+```python
+response = FileResponse("statics/app.js", check_not_modified=True)
+```
+
+It is `False` by default, which always sends the file. It also accepts a function that takes the
+response headers and the request headers, and returns whether to answer `304 Not Modified`. It
+should only read the headers, and may be called more than once for the same request.
+
+`response.is_not_modified(scope)` tells whether the response is sent as `304 Not Modified` for a
+request. Pass `stat_result` to the response if you call it before sending: without it, the file
+headers aren't set yet, and the answer may differ from what is sent.
+
 ## Third party responses
 
 #### [EventSourceResponse](https://github.com/sysid/sse-starlette)

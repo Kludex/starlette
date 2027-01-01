@@ -25,7 +25,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
@@ -78,7 +78,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.11"
           enable-cache: false
@@ -99,7 +99,7 @@ jobs:
 
       - name: Comment preview URL
         if: ${{ steps.deploy.outcome == 'success' }}
-        uses: marocchino/sticky-pull-request-comment@v3.0.5
+        uses: marocchino/sticky-pull-request-comment@v4.0.2
         with:
           message: |
             **Docs preview:** ${{ steps.deploy.outputs.deployment-url }}
